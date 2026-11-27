@@ -1,0 +1,33 @@
+node_modules
+.tools/
+.next
+.next-*
+# Keep development evidence, copied test workspaces and the Windows client out of Linux builds.
+.agent-evidence/
+.codex-workflow-checks-*/
+/windows-installer/
+# Nested workspaces must not reintroduce host dependencies, caches or private data.
+**/node_modules
+**/.next
+**/.next-*
+**/.env*
+**/*.sqlite
+**/*.sqlite-wal
+**/*.sqlite-shm
+**/tls/
+.git
+.env*
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+playwright-*.png
+localhost-proof.jpg
+*.md
+npm-debug.log*
+android/build
+android/app/build
+android/signing-build
+dist
+tls/
+*.bak

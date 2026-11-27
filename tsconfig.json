@@ -1,0 +1,61 @@
+{
+  "compilerOptions": {
+    "target": "ES2017",
+    "lib": [
+      "dom",
+      "dom.iterable",
+      "esnext"
+    ],
+    "allowJs": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "react-jsx",
+    "incremental": true,
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
+    "paths": {
+      "@/*": [
+        "./src/*"
+      ]
+    }
+  },
+  "include": [
+    "next-env.d.ts",
+    ".next/types/**/*.ts",
+    "**/*.ts",
+    "**/*.tsx",
+    ".next/dev/types/**/*.ts",
+    ".next-offboarding-test/types/**/*.ts",
+    ".next-offboarding-test/dev/types/**/*.ts",
+    ".next-profile-test-mmmsPg/types/**/*.ts",
+    ".next-profile-test-mmmsPg/dev/types/**/*.ts",
+    ".next-asset-model-warranty-PBzQGl/types/**/*.ts",
+    ".next-asset-model-warranty-PBzQGl/dev/types/**/*.ts",
+    ".next-laptop-dock-place-DgiQvn/types/**/*.ts",
+    ".next-laptop-dock-place-DgiQvn/dev/types/**/*.ts",
+    ".next-location-asset-types-OZJ8ka/types/**/*.ts",
+    ".next-location-asset-types-OZJ8ka/dev/types/**/*.ts",
+    ".next-asset-register-employee-APk9js/types/**/*.ts",
+    ".next-asset-register-employee-APk9js/dev/types/**/*.ts",
+    ".next-page-names-DkXaPp/types/**/*.ts",
+    ".next-page-names-DkXaPp/dev/types/**/*.ts",
+    ".next-m365-test-42f1fe90-b4a5-40ff-bdcc-60fe43375039/types/**/*.ts",
+    ".next-m365-test-42f1fe90-b4a5-40ff-bdcc-60fe43375039/dev/types/**/*.ts",
+    ".next-laptop-dock-place-ak19zG/types/**/*.ts",
+    ".next-laptop-dock-place-ak19zG/dev/types/**/*.ts",
+    ".next-location-asset-types-IGixXb/types/**/*.ts",
+    ".next-location-asset-types-IGixXb/dev/types/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules"
+  ]
+}

@@ -1,0 +1,69 @@
+export type Geography = {location:string;region:string;country:string;area:string};
+export type Scope = {region:string;country:string;area:string;site:string};
+export type OverviewData = {
+  metrics: Record<string,number>;
+  assets: Array<{id:string;assetTag?:string;assetType:string;status:string;location:string;purchaseDate:string;warrantyEndDate:string;purchasePriceMinor?:string;purchaseCurrency?:string}>;
+  employees: Array<{id:string;status:string;employmentType?:string;location?:string;corpCountry?:string;corpState?:string}>;
+  allocations: Array<{employeeId:string;employeeName?:string;assetTag?:string;assetId?:string;returnedAt:string;expectedReturnAt?:string}>;
+  dispatches: Array<{id:string;employeeName:string;status:string;sourceLocation?:string}>;
+  activityLog: Array<{id:string;occurredAt:string;action:string;assetTag:string;employeeName:string;actorName:string;result:string;location?:string}>;
+  referenceData?: {locationHierarchy?:Geography[];locations?:string[]};
+  permissions: {roleLabel:string;canManageRecords:boolean;canAllocate:boolean;canViewFinancials:boolean;canExport:boolean};
+};
+export type LocationSummaryType = "assets" | "users";
+export type LocationSummary = {country:string;state:string;place:string;assets:number;assignedAssets:number;availableAssets:number;retiredAssets:number;users:number;usersWithDevices:number;assignedDevices:number};
+
+const same = (a:string,b:string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+export function overviewRegions(regions: readonly string[]) {
+  const options = new Map(["APAC", "EMEA", "N-America", "L-America"].map(region => [region.toLowerCase(), region]));
+  for (const value of regions) {
+    const region = value.trim();
+    if (region && !options.has(region.toLowerCase())) options.set(region.toLowerCase(), region);
+  }
+  return [...options.values()];
+}
+export function overviewAssetTypes(data:Pick<OverviewData,"assets">) {
+  return [...new Map(data.assets.filter(asset=>asset.assetType.trim()).map(asset=>[asset.assetType.trim().toLowerCase(),asset.assetType.trim()])).values()].sort((a,b)=>a.localeCompare(b));
+}
+export function geographyFor(location:string, hierarchy:Geography[]):Geography {
+  return hierarchy.find(row=>same(row.location,location)) || {location:location || 'Location not recorded',region:'APAC',country:'',area:''};
+}
+export function employeeGeography(employee:OverviewData["employees"][number], hierarchy:Geography[]):Geography {
+  const location=geographyFor(employee.location || "",hierarchy);
+  return {...location,country:employee.corpCountry?.trim() || location.country,area:employee.corpState?.trim() || location.area};
+}
+export function overviewGeographies(data:OverviewData):Geography[] {
+  const hierarchy=data.referenceData?.locationHierarchy || [];
+  const rows=[...hierarchy,...data.assets.map(row=>geographyFor(row.location,hierarchy)),...data.employees.filter(row=>row.status==="Active").map(row=>employeeGeography(row,hierarchy))];
+  return [...new Map(rows.map(row=>[JSON.stringify([row.country,row.area,row.location]),row])).values()]
+    .sort((a,b)=>a.country.localeCompare(b.country)||a.area.localeCompare(b.area)||a.location.localeCompare(b.location));
+}
+export function matchesOverviewScope(geo:Geography,scope:Scope) {
+  return (!scope.region || same(geo.region,scope.region)) && (!scope.country || same(geo.country || "Unclassified",scope.country))
+    && (!scope.area || same(geo.area || "Unclassified",scope.area)) && (!scope.site || same(geo.location,scope.site));
+}
+export function overviewLocationSummary(data:OverviewData,scope:Scope,type:LocationSummaryType,assetType=""):LocationSummary[] {
+  const hierarchy=data.referenceData?.locationHierarchy || [];
+  const groups=new Map<string,LocationSummary>();
+  const group=(geo:Geography)=>{
+    const country=geo.country || "Unclassified",state=geo.area || "Unclassified",place=geo.location || "Location not recorded";
+    const key=JSON.stringify([country,state,place]);
+    let row=groups.get(key);
+    if(!row){row={country,state,place,assets:0,assignedAssets:0,availableAssets:0,retiredAssets:0,users:0,usersWithDevices:0,assignedDevices:0};groups.set(key,row);}
+    return row;
+  };
+  for(const geo of hierarchy)if(matchesOverviewScope(geo,scope))group(geo);
+  if(type==="assets"){
+    for(const asset of data.assets){if(assetType&&!same(asset.assetType,assetType))continue;const geo=geographyFor(asset.location,hierarchy);if(!matchesOverviewScope(geo,scope))continue;const row=group(geo);row.assets++;if(asset.status==="Assigned")row.assignedAssets++;if(asset.status==="Available")row.availableAssets++;if(["Decommissioned","Disposed"].includes(asset.status))row.retiredAssets++;}
+  }else{
+    const activeEmployees=data.employees.filter(employee=>employee.status==="Active" && matchesOverviewScope(employeeGeography(employee,hierarchy),scope));
+    const byEmployee=new Map(activeEmployees.map(employee=>[employee.id,group(employeeGeography(employee,hierarchy))]));
+    const employeesWithDevices=new Set<string>();
+    for(const allocation of data.allocations){if(allocation.returnedAt || !byEmployee.has(allocation.employeeId))continue;const row=byEmployee.get(allocation.employeeId)!;row.assignedDevices++;employeesWithDevices.add(allocation.employeeId);}
+    for(const [employeeId,row] of byEmployee){row.users++;if(employeesWithDevices.has(employeeId))row.usersWithDevices++;}
+  }
+  return [...groups.values()].sort((a,b)=>a.country.localeCompare(b.country)||a.state.localeCompare(b.state)||a.place.localeCompare(b.place));
+}
+export function inScope(location:string,hierarchy:Geography[],scope:Scope) {
+  return matchesOverviewScope(geographyFor(location,hierarchy),scope);
+}

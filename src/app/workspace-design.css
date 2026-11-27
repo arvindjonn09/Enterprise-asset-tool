@@ -1,0 +1,146 @@
+/* Shared workspace presentation. Functional styles stay with their modules. */
+:root,
+html[data-theme='dark'] {
+  --bg: #141a23;
+  --surface: #1b2330;
+  --surface-soft: #222c3a;
+  --text: #edf1f7;
+  --muted: #a5b1c2;
+  --border: #344050;
+  --accent: #8bb9f5;
+  --accent-strong: #245ea9;
+  --accent-soft: #263c57;
+  --sidebar: #182230;
+  --sidebar-border: #303d4e;
+  --shadow: 0 8px 28px rgba(0, 0, 0, .18);
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  color-scheme: dark;
+}
+html[data-theme='light'] {
+  --bg: #f4f6f8;
+  --surface: #fff;
+  --surface-soft: #f7f9fb;
+  --text: #202b3b;
+  --muted: #5e6b7c;
+  --border: #dce2e9;
+  --accent: #245ea9;
+  --accent-strong: #1d5092;
+  --accent-soft: #eaf1fa;
+  --sidebar: #182230;
+  --sidebar-border: #303d4e;
+  --shadow: 0 8px 28px rgba(24, 34, 48, .08);
+  color-scheme: light;
+}
+body { background: var(--bg); font-size: 14px; line-height: 1.5; }
+input, select, textarea { accent-color: var(--accent); }
+button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+button, a { transition: background-color .15s, border-color .15s, color .15s; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
+.app-shell { grid-template-columns: 240px minmax(0, 1fr); }
+.app-shell .sidebar { background: var(--sidebar); padding: 24px 12px 16px; gap: 20px; position: sticky; top: 0; height: 100dvh; overflow: auto; }
+.sidebar .brand { padding: 0 8px 20px; border-bottom: 1px solid var(--sidebar-border); }
+.brand-copy strong { font-size: 15px; font-weight: 650; line-height: 1.35; }
+.sidebar .nav-list { gap: 1px; }
+.sidebar .nav-group { font-size: 10px; font-weight: 600; letter-spacing: .08em; padding: 16px 12px 7px; color: #91a1b7; }
+.sidebar .nav-item { border-radius: 6px; min-height: 39px; padding: 9px 12px; gap: 10px; font-size: 13px; color: #c5d0df; text-decoration: none; }
+.sidebar .nav-item svg { width: 17px; height: 17px; opacity: .85; }
+.sidebar .nav-item:hover { background: #243347; border-color: transparent; }
+.sidebar .nav-item.active { background: #2a405c; border-color: #3e5978; color: #fff; }
+.sidebar .workspace-card { border-radius: 8px; background: #1f2c3d; padding: 12px; }
+.app-shell .content-area { padding: 24px clamp(20px, 3vw, 40px) 40px; }
+.app-shell .topbar { grid-template-columns: minmax(140px, auto) minmax(180px, 1fr) auto; gap: 20px; padding-bottom: 22px; border-bottom: 1px solid var(--border); }
+.app-shell .workspace-switcher { background: transparent; border: 0; border-radius: 0; padding: 0; font-weight: 600; font-size: 13px; }
+.app-shell .search-box { background: var(--surface); border-radius: 6px; padding: 8px 12px; gap: 10px; min-width: 0; max-width: 560px; }
+.search-box input { min-width: 0; font-size: 13px; }
+.search-box svg { color: var(--muted); flex-shrink: 0; }
+.search-box kbd { border: 1px solid var(--border); border-radius: 4px; padding: 2px 6px; white-space: nowrap; }
+.theme-toggle { border-radius: 6px; padding: 3px; background: var(--surface); }
+.theme-toggle span { border-radius: 4px; width: 28px; height: 28px; }
+.theme-toggle .toggle-active { background: var(--accent-soft); color: var(--accent); }
+.role-indicator { font-size: 12px; }
+.app-shell .module-head { margin-top: 20px; padding: 0 0 20px; align-items: center; }
+.app-shell .module-head h1 { font-size: 25px; letter-spacing: -.025em; font-weight: 650; }
+.app-shell .module-head small { color: var(--muted); font-size: 10px; letter-spacing: .07em; font-weight: 600; }
+.app-shell .module-head p { font-size: 13px; }
+.app-shell .module-tabs { gap: 24px; }
+.app-shell .module-tabs button { font-size: 13px; padding: 13px 0; }
+.app-shell .module-tabs .active { border-color: var(--accent); font-weight: 600; }
+.app-shell .actions button, .dialog .dialog-actions button { border-radius: 6px; font-size: 13px; min-height: 38px; }
+.primary, .app-shell .primary, .dialog .primary, .auth-shell .auth-form .primary { background: var(--accent-strong) !important; border: 1px solid transparent !important; color: #fff !important; }
+.primary:hover:not(:disabled) { filter: brightness(1.1); }
+.app-shell .card, .app-shell .data-table, .app-shell .metric, .app-shell .lifecycle-card,
+.app-shell .asset-summary article, .app-shell .confidence-card, .app-shell .decision-metrics article { border-radius: 8px; box-shadow: none; }
+.app-shell .card-head h2, .app-shell .heading h2 { font-weight: 600; }
+.app-shell .operations-header h1 { font-size: 25px; font-weight: 650; letter-spacing: -.025em; }
+.app-shell .operation-card { border-radius: 8px; }
+.app-shell .data-table th { background: var(--surface-soft); font-size: 11px; letter-spacing: .045em; font-weight: 600; padding: 12px 16px; }
+.app-shell .data-table td { padding: 13px 16px; font-size: 13px; }
+.app-shell .data-table tbody tr:hover { background: var(--surface-soft); }
+.app-shell .data-table tbody tr:last-child td { border-bottom: 0; }
+.app-shell .row-link:hover strong { color: var(--accent); }
+.app-shell .pill { color: var(--accent); background: var(--accent-soft); font-size: 11px; font-weight: 600; border-radius: 4px; }
+.app-shell .pill.available, .app-shell .pill.active, .app-shell .pill.create, .app-shell .pill.returned, .app-shell .pill.complete, .app-shell .pill.sent { color: var(--success); background: var(--success-soft); }
+.app-shell .pill.in-repair, .app-shell .pill.offboarding, .app-shell .pill.lost, .app-shell .pill.stolen, .app-shell .pill.pending { color: var(--warning); background: var(--warning-soft); }
+.app-shell .pill.error, .app-shell .pill.failed { color: var(--danger); background: var(--danger-soft); }
+.app-shell .pill.update { color: var(--info); background: var(--info-soft); }
+.app-shell .pill.decommissioned, .app-shell .pill.disposed, .app-shell .pill.inactive, .app-shell .pill.skipped { color: var(--muted); background: var(--surface-soft); }
+.app-shell .notice { background: var(--accent-soft); border-color: var(--border); border-radius: 6px; }
+.dialog { border-radius: 10px; padding: 24px; }
+.dialog .field input, .dialog .field select, .dialog .field textarea { background: var(--surface); border-radius: 6px; }
+.app-shell .bars progress::-webkit-progress-value { background: var(--accent); }
+.app-shell .bars progress::-moz-progress-bar { background: var(--accent); }
+.app-shell .workspace-home { gap: 20px; padding-top: 24px; }
+.app-shell .home-welcome { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 0; background: transparent; border: 0; border-radius: 0; }
+.app-shell .home-welcome h2 { font-size: 21px; letter-spacing: -.025em; font-weight: 600; line-height: 1.3; margin: 0 0 6px; }
+.app-shell .home-welcome p { font-size: 13px; max-width: 620px; }
+.app-shell .home-primary { flex-shrink: 0; margin: 0; border-radius: 6px; min-height: 38px; padding: 9px 13px; font-size: 13px; }
+.app-shell .home-totals { border-radius: 8px; }
+.app-shell .home-totals a { padding: 20px; gap: 12px; }
+.app-shell .home-totals a > svg:first-child { color: var(--muted); }
+.app-shell .home-totals strong { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.app-shell .home-section-heading h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.app-shell .home-tasks { gap: 12px; }
+.app-shell .home-tasks button { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 5px 12px; padding: 16px; border-radius: 8px; }
+.app-shell .home-task-icon { grid-row: 1 / 4; width: 32px; height: 32px; border-radius: 6px; margin: 0; background: var(--surface-soft); color: var(--muted); }
+.home-task-icon svg { width: 18px; height: 18px; }
+.app-shell .home-tasks strong { font-size: 13px; font-weight: 600; }
+.app-shell .home-tasks button > span:not(.home-task-icon) { grid-column: 2; font-size: 12px; }
+.app-shell .home-tasks small { grid-column: 2; padding-top: 7px; font-size: 11px; }
+.app-shell .home-tasks button:disabled { cursor: not-allowed; }
+.app-shell .home-bottom > section, .app-shell .home-bottom > a { border-radius: 8px; padding: 16px; }
+.app-shell .home-insights { margin-top: 20px; border-radius: 8px; background: var(--surface); padding: 14px 18px; }
+.dashboard-actions a { border-radius: 6px; font-size: 12px; font-weight: 600; }
+.auth-shell, .auth-shell.login-background { background: var(--bg); color: var(--text); }
+.auth-shell.login-background { --surface: #fff; --surface-soft: #f7f9fb; --text: #202b3b; --muted: #5e6b7c; --border: #dce2e9; --accent: #245ea9; --accent-strong: #1d5092; background: #f4f6f8; color-scheme: light; }
+.auth-shell .auth-panel { background: var(--surface); backdrop-filter: none; border-color: var(--border); border-radius: 10px; padding: 36px; box-shadow: 0 8px 28px rgba(24,34,48,.06); max-width: 440px; gap: 28px; }
+.auth-shell .brand-copy strong { font-size: 17px; }
+.auth-shell .auth-heading h1 { font-size: 24px; letter-spacing: -.025em; margin-bottom: 8px; }
+.auth-shell .auth-heading p { font-size: 13px; }
+.auth-shell .auth-form label { font-size: 13px; color: var(--text); font-weight: 500; }
+.auth-shell .auth-form input { background: var(--surface); border-radius: 6px; padding: 11px 12px; }
+.auth-shell .auth-form button, .auth-shell .auth-form .microsoft-login { border-radius: 6px; font-weight: 600; font-size: 13px; }
+.auth-shell .auth-form .microsoft-login { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+.auth-shell .auth-form input:focus-visible { outline-color: var(--accent); }
+@media (min-width: 600px) and (max-width: 1023px) {
+  .app-shell { grid-template-columns: 72px minmax(0,1fr); }
+  .app-shell .sidebar { padding: 20px 8px; }
+  .sidebar .brand { padding: 0 0 16px; }
+  .sidebar .brand-mark { flex-basis: 52px; width: 52px; }
+  .app-shell .topbar { grid-template-columns: minmax(0,1fr) auto; gap: 12px; }
+}
+@media (max-width: 599px) {
+  .app-shell { grid-template-columns: minmax(0,1fr); }
+  .app-shell .content-area { padding: 16px 16px 32px; }
+  .app-shell .topbar { grid-template-columns: 1fr; gap: 0; padding-bottom: 14px; }
+  .app-shell .workspace-switcher { display: none; }
+  .app-shell .top-actions { justify-content: space-between; }
+  .app-shell .module-head { align-items: stretch; margin-top: 16px; }
+  .app-shell .home-welcome { align-items: flex-start; flex-direction: column; gap: 12px; }
+  .app-shell .home-totals a { padding: 14px 10px; gap: 8px; }
+  .app-shell .data-table td { padding: 11px 0; }
+  .app-shell .home-tasks { grid-template-columns: 1fr; }
+  .auth-shell .auth-panel { padding: 24px; }
+  .mobile-app-nav { background: var(--surface); }
+}

@@ -1,0 +1,1772 @@
+{
+  "asset_allocations": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "employee_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "asset_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "assigned_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "expected_return_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "condition_at_assignment",
+      "type": "TEXT"
+    },
+    {
+      "name": "accessories_issued",
+      "type": "TEXT"
+    },
+    {
+      "name": "handover_notes",
+      "type": "TEXT"
+    },
+    {
+      "name": "assigned_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "returned_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "condition_at_return",
+      "type": "TEXT"
+    },
+    {
+      "name": "return_notes",
+      "type": "TEXT"
+    },
+    {
+      "name": "returned_location",
+      "type": "TEXT"
+    },
+    {
+      "name": "received_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "resulting_status",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "updated_at",
+      "type": "TEXT"
+    }
+  ],
+  "asset_audit_logs": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "actor_user_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "action",
+      "type": "TEXT"
+    },
+    {
+      "name": "entity_type",
+      "type": "TEXT"
+    },
+    {
+      "name": "entity_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "previous_values",
+      "type": "TEXT"
+    },
+    {
+      "name": "new_values",
+      "type": "TEXT"
+    },
+    {
+      "name": "reason",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    }
+  ],
+  "asset_cost_centres": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "code",
+      "type": "TEXT"
+    },
+    {
+      "name": "name",
+      "type": "TEXT"
+    },
+    {
+      "name": "active",
+      "type": "INTEGER"
+    },
+    {
+      "name": "created_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "updated_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "version",
+      "type": "INTEGER"
+    }
+  ],
+  "asset_couriers": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "name",
+      "type": "TEXT"
+    },
+    {
+      "name": "location",
+      "type": "TEXT"
+    },
+    {
+      "name": "tracking_url_template",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "updated_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "version",
+      "type": "INTEGER"
+    }
+  ],
+  "asset_decommissions": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "asset_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "decommissioned_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "reason",
+      "type": "TEXT"
+    },
+    {
+      "name": "details",
+      "type": "TEXT"
+    },
+    {
+      "name": "outcome",
+      "type": "TEXT"
+    },
+    {
+      "name": "recipient_employee_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "recipient_name",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "disposal_method",
+      "type": "TEXT"
+    },
+    {
+      "name": "disposal_value_minor",
+      "type": "INTEGER"
+    },
+    {
+      "name": "disposal_currency",
+      "type": "TEXT"
+    }
+  ],
+  "asset_dispatch_items": [
+    {
+      "name": "dispatch_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "allocation_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "asset_id",
+      "type": "TEXT"
+    }
+  ],
+  "asset_dispatches": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "employee_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "status",
+      "type": "TEXT"
+    },
+    {
+      "name": "source_location",
+      "type": "TEXT"
+    },
+    {
+      "name": "shipping_address",
+      "type": "TEXT"
+    },
+    {
+      "name": "reporting_manager_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "reporting_manager_name",
+      "type": "TEXT"
+    },
+    {
+      "name": "reporting_manager_email",
+      "type": "TEXT"
+    },
+    {
+      "name": "dispatch_team_email",
+      "type": "TEXT"
+    },
+    {
+      "name": "requested_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "request_notification_status",
+      "type": "TEXT"
+    },
+    {
+      "name": "request_notification_attempted_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "request_notification_sent_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "request_notification_error",
+      "type": "TEXT"
+    },
+    {
+      "name": "courier_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "courier_name",
+      "type": "TEXT"
+    },
+    {
+      "name": "tracking_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "tracking_url",
+      "type": "TEXT"
+    },
+    {
+      "name": "dispatched_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "optional_email",
+      "type": "TEXT"
+    },
+    {
+      "name": "notification_status",
+      "type": "TEXT"
+    },
+    {
+      "name": "notification_attempted_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "notification_sent_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "notification_error",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "updated_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "updated_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "version",
+      "type": "INTEGER"
+    }
+  ],
+  "asset_employees": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "employee_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "employment_type",
+      "type": "TEXT"
+    },
+    {
+      "name": "full_name",
+      "type": "TEXT"
+    },
+    {
+      "name": "work_email",
+      "type": "TEXT"
+    },
+    {
+      "name": "phone",
+      "type": "TEXT"
+    },
+    {
+      "name": "department",
+      "type": "TEXT"
+    },
+    {
+      "name": "location",
+      "type": "TEXT"
+    },
+    {
+      "name": "job_title",
+      "type": "TEXT"
+    },
+    {
+      "name": "vendor_employee",
+      "type": "TEXT"
+    },
+    {
+      "name": "manager_employee_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "start_date",
+      "type": "TEXT"
+    },
+    {
+      "name": "end_date",
+      "type": "TEXT"
+    },
+    {
+      "name": "status",
+      "type": "TEXT"
+    },
+    {
+      "name": "notes",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "updated_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "updated_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "first_name",
+      "type": "TEXT"
+    },
+    {
+      "name": "last_name",
+      "type": "TEXT"
+    },
+    {
+      "name": "reporting_manager_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "onboarding_pending",
+      "type": "INTEGER"
+    },
+    {
+      "name": "offboarding_notes",
+      "type": "TEXT"
+    },
+    {
+      "name": "offboarding_ticket_number",
+      "type": "TEXT"
+    },
+    {
+      "name": "offboarding_requested_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "offboarding_completed_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "offboarding_completed_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "offboarding_completion_reason",
+      "type": "TEXT"
+    },
+    {
+      "name": "version",
+      "type": "INTEGER"
+    }
+  ],
+  "asset_financial_events": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "asset_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "event_type",
+      "type": "TEXT"
+    },
+    {
+      "name": "classification",
+      "type": "TEXT"
+    },
+    {
+      "name": "event_date",
+      "type": "TEXT"
+    },
+    {
+      "name": "amount_minor",
+      "type": "INTEGER"
+    },
+    {
+      "name": "currency",
+      "type": "TEXT"
+    },
+    {
+      "name": "vendor_name",
+      "type": "TEXT"
+    },
+    {
+      "name": "reference_number",
+      "type": "TEXT"
+    },
+    {
+      "name": "notes",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    }
+  ],
+  "asset_financial_rules": [
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "repair_replace_ratio_bps",
+      "type": "INTEGER"
+    },
+    {
+      "name": "minimum_replacement_age_months",
+      "type": "INTEGER"
+    },
+    {
+      "name": "unused_asset_days",
+      "type": "INTEGER"
+    },
+    {
+      "name": "replacement_warning_months",
+      "type": "INTEGER"
+    },
+    {
+      "name": "updated_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "updated_at",
+      "type": "TEXT"
+    }
+  ],
+  "asset_handovers": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "allocation_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "employee_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "token_hash",
+      "type": "TEXT"
+    },
+    {
+      "name": "expires_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "status",
+      "type": "TEXT"
+    },
+    {
+      "name": "typed_name",
+      "type": "TEXT"
+    },
+    {
+      "name": "dispute_reason",
+      "type": "TEXT"
+    },
+    {
+      "name": "responded_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "witnessed_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "witness_notes",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "updated_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "version",
+      "type": "INTEGER"
+    }
+  ],
+  "asset_lifecycle_events": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "asset_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "from_status",
+      "type": "TEXT"
+    },
+    {
+      "name": "to_status",
+      "type": "TEXT"
+    },
+    {
+      "name": "occurred_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "actor_user_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "reason",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    }
+  ],
+  "asset_mailbox_settings": [
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "kind",
+      "type": "TEXT"
+    },
+    {
+      "name": "address",
+      "type": "TEXT"
+    },
+    {
+      "name": "enabled",
+      "type": "INTEGER"
+    },
+    {
+      "name": "tenant_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "client_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "version",
+      "type": "INTEGER"
+    },
+    {
+      "name": "last_sync_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "last_error",
+      "type": "TEXT"
+    },
+    {
+      "name": "send_enabled",
+      "type": "INTEGER"
+    }
+  ],
+  "asset_notification_outbox": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "notification_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "recipient_email",
+      "type": "TEXT"
+    },
+    {
+      "name": "subject",
+      "type": "TEXT"
+    },
+    {
+      "name": "body",
+      "type": "TEXT"
+    },
+    {
+      "name": "status",
+      "type": "TEXT"
+    },
+    {
+      "name": "attempts",
+      "type": "INTEGER"
+    },
+    {
+      "name": "next_attempt_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "sent_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "last_error",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "mail_kind",
+      "type": "TEXT"
+    }
+  ],
+  "asset_notifications": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "recipient_user_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "kind",
+      "type": "TEXT"
+    },
+    {
+      "name": "title",
+      "type": "TEXT"
+    },
+    {
+      "name": "body",
+      "type": "TEXT"
+    },
+    {
+      "name": "href",
+      "type": "TEXT"
+    },
+    {
+      "name": "dedupe_key",
+      "type": "TEXT"
+    },
+    {
+      "name": "read_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "details_json",
+      "type": "TEXT"
+    }
+  ],
+  "asset_offboarding_items": [
+    {
+      "name": "request_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "allocation_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "received",
+      "type": "INTEGER"
+    },
+    {
+      "name": "remarks",
+      "type": "TEXT"
+    },
+    {
+      "name": "returned_location",
+      "type": "TEXT"
+    }
+  ],
+  "asset_offboarding_mail": [
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "message_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "request_id",
+      "type": "TEXT"
+    }
+  ],
+  "asset_offboarding_recoveries": [
+    {
+      "name": "allocation_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "employee_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "recovered",
+      "type": "INTEGER"
+    },
+    {
+      "name": "remarks",
+      "type": "TEXT"
+    },
+    {
+      "name": "updated_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "updated_at",
+      "type": "TEXT"
+    }
+  ],
+  "asset_offboardings": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "ticket_number",
+      "type": "TEXT"
+    },
+    {
+      "name": "employee_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "data",
+      "type": "TEXT"
+    },
+    {
+      "name": "end_date",
+      "type": "TEXT"
+    },
+    {
+      "name": "status",
+      "type": "TEXT"
+    },
+    {
+      "name": "version",
+      "type": "INTEGER"
+    },
+    {
+      "name": "instructions_queued_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "updated_at",
+      "type": "TEXT"
+    }
+  ],
+  "asset_purchase_items": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "purchase_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "asset_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "description",
+      "type": "TEXT"
+    },
+    {
+      "name": "amount_minor",
+      "type": "INTEGER"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    }
+  ],
+  "asset_purchases": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "vendor_reference_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "vendor_name",
+      "type": "TEXT"
+    },
+    {
+      "name": "purchase_order_number",
+      "type": "TEXT"
+    },
+    {
+      "name": "invoice_number",
+      "type": "TEXT"
+    },
+    {
+      "name": "cost_centre_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "purchase_date",
+      "type": "TEXT"
+    },
+    {
+      "name": "currency",
+      "type": "TEXT"
+    },
+    {
+      "name": "status",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "updated_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "updated_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "version",
+      "type": "INTEGER"
+    }
+  ],
+  "asset_repair_events": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "repair_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "actor_user_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "previous_status",
+      "type": "TEXT"
+    },
+    {
+      "name": "next_status",
+      "type": "TEXT"
+    },
+    {
+      "name": "notes",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    }
+  ],
+  "asset_repairs": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "asset_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "title",
+      "type": "TEXT"
+    },
+    {
+      "name": "issue_description",
+      "type": "TEXT"
+    },
+    {
+      "name": "vendor",
+      "type": "TEXT"
+    },
+    {
+      "name": "cost_minor",
+      "type": "INTEGER"
+    },
+    {
+      "name": "status",
+      "type": "TEXT"
+    },
+    {
+      "name": "opened_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "opened_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "resolved_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "updated_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "version",
+      "type": "INTEGER"
+    }
+  ],
+  "asset_reporting_managers": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "department",
+      "type": "TEXT"
+    },
+    {
+      "name": "location",
+      "type": "TEXT"
+    },
+    {
+      "name": "full_name",
+      "type": "TEXT"
+    },
+    {
+      "name": "email",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "updated_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "version",
+      "type": "INTEGER"
+    }
+  ],
+  "asset_return_locations": [
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "location",
+      "type": "TEXT"
+    },
+    {
+      "name": "address",
+      "type": "TEXT"
+    },
+    {
+      "name": "link",
+      "type": "TEXT"
+    },
+    {
+      "name": "facilities_email",
+      "type": "TEXT"
+    },
+    {
+      "name": "is_draft",
+      "type": "INTEGER"
+    }
+  ],
+  "asset_stocktake_items": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "stocktake_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "asset_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "expected_location",
+      "type": "TEXT"
+    },
+    {
+      "name": "result",
+      "type": "TEXT"
+    },
+    {
+      "name": "notes",
+      "type": "TEXT"
+    },
+    {
+      "name": "scanned_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "scanned_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "version",
+      "type": "INTEGER"
+    }
+  ],
+  "asset_stocktake_observations": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "client_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "stocktake_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "sequence_number",
+      "type": "INTEGER"
+    },
+    {
+      "name": "source",
+      "type": "TEXT"
+    },
+    {
+      "name": "photo_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "scanned_code",
+      "type": "TEXT"
+    },
+    {
+      "name": "asset_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "device_type",
+      "type": "TEXT"
+    },
+    {
+      "name": "brand",
+      "type": "TEXT"
+    },
+    {
+      "name": "model",
+      "type": "TEXT"
+    },
+    {
+      "name": "serial_number",
+      "type": "TEXT"
+    },
+    {
+      "name": "quantity",
+      "type": "INTEGER"
+    },
+    {
+      "name": "classification",
+      "type": "TEXT"
+    },
+    {
+      "name": "intended_action",
+      "type": "TEXT"
+    },
+    {
+      "name": "notes",
+      "type": "TEXT"
+    },
+    {
+      "name": "reviewed_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "captured_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "updated_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "version",
+      "type": "INTEGER"
+    }
+  ],
+  "asset_stocktake_photo_batches": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "stocktake_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "status",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "error",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "updated_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "completed_at",
+      "type": "TEXT"
+    }
+  ],
+  "asset_stocktake_photos": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "batch_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "stocktake_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "file_name",
+      "type": "TEXT"
+    },
+    {
+      "name": "stored_name",
+      "type": "TEXT"
+    },
+    {
+      "name": "mime_type",
+      "type": "TEXT"
+    },
+    {
+      "name": "size_bytes",
+      "type": "INTEGER"
+    },
+    {
+      "name": "status",
+      "type": "TEXT"
+    },
+    {
+      "name": "detected_serial",
+      "type": "TEXT"
+    },
+    {
+      "name": "confidence",
+      "type": "REAL"
+    },
+    {
+      "name": "raw_text",
+      "type": "TEXT"
+    },
+    {
+      "name": "asset_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "error",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "processed_at",
+      "type": "TEXT"
+    }
+  ],
+  "asset_stocktakes": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "name",
+      "type": "TEXT"
+    },
+    {
+      "name": "location",
+      "type": "TEXT"
+    },
+    {
+      "name": "status",
+      "type": "TEXT"
+    },
+    {
+      "name": "started_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "completed_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "updated_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "version",
+      "type": "INTEGER"
+    }
+  ],
+  "asset_warranties": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "asset_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "vendor_name",
+      "type": "TEXT"
+    },
+    {
+      "name": "warranty_start_date",
+      "type": "TEXT"
+    },
+    {
+      "name": "warranty_expiry_date",
+      "type": "TEXT"
+    },
+    {
+      "name": "cost_minor",
+      "type": "INTEGER"
+    },
+    {
+      "name": "currency",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    }
+  ],
+  "assets": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "name",
+      "type": "TEXT"
+    },
+    {
+      "name": "model",
+      "type": "TEXT"
+    },
+    {
+      "name": "type",
+      "type": "TEXT"
+    },
+    {
+      "name": "detail",
+      "type": "TEXT"
+    },
+    {
+      "name": "status",
+      "type": "TEXT"
+    },
+    {
+      "name": "owner",
+      "type": "TEXT"
+    },
+    {
+      "name": "location",
+      "type": "TEXT"
+    },
+    {
+      "name": "health",
+      "type": "TEXT"
+    },
+    {
+      "name": "notes",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "updated_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "serial_number",
+      "type": "TEXT"
+    },
+    {
+      "name": "barcode",
+      "type": "TEXT"
+    },
+    {
+      "name": "brand",
+      "type": "TEXT"
+    },
+    {
+      "name": "processor",
+      "type": "TEXT"
+    },
+    {
+      "name": "ram",
+      "type": "TEXT"
+    },
+    {
+      "name": "ssd",
+      "type": "TEXT"
+    },
+    {
+      "name": "ownership_type",
+      "type": "TEXT"
+    },
+    {
+      "name": "warranty_end_date",
+      "type": "TEXT"
+    },
+    {
+      "name": "updated_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "vendor",
+      "type": "TEXT"
+    },
+    {
+      "name": "po_number",
+      "type": "TEXT"
+    },
+    {
+      "name": "purchase_date",
+      "type": "TEXT"
+    },
+    {
+      "name": "purchase_price_minor",
+      "type": "INTEGER"
+    },
+    {
+      "name": "purchase_currency",
+      "type": "TEXT"
+    },
+    {
+      "name": "version",
+      "type": "INTEGER"
+    },
+    {
+      "name": "invoice_number",
+      "type": "TEXT"
+    },
+    {
+      "name": "cost_centre_code",
+      "type": "TEXT"
+    },
+    {
+      "name": "warranty_start_date",
+      "type": "TEXT"
+    },
+    {
+      "name": "warranty_cost_minor",
+      "type": "INTEGER"
+    },
+    {
+      "name": "expected_lifecycle_months",
+      "type": "INTEGER"
+    },
+    {
+      "name": "expected_replacement_date",
+      "type": "TEXT"
+    },
+    {
+      "name": "replacement_cost_minor",
+      "type": "INTEGER"
+    },
+    {
+      "name": "residual_value_minor",
+      "type": "INTEGER"
+    },
+    {
+      "name": "estimated_current_value_minor",
+      "type": "INTEGER"
+    }
+  ],
+  "company_data_revisions": [
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "revision",
+      "type": "INTEGER"
+    },
+    {
+      "name": "updated_at",
+      "type": "TEXT"
+    }
+  ],
+  "company_reference_items": [
+    {
+      "name": "id",
+      "type": "TEXT"
+    },
+    {
+      "name": "company_id",
+      "type": "TEXT"
+    },
+    {
+      "name": "type",
+      "type": "TEXT"
+    },
+    {
+      "name": "name",
+      "type": "TEXT"
+    },
+    {
+      "name": "parent_name",
+      "type": "TEXT"
+    },
+    {
+      "name": "vendor_company",
+      "type": "TEXT"
+    },
+    {
+      "name": "vendor_gst_details",
+      "type": "TEXT"
+    },
+    {
+      "name": "vendor_location",
+      "type": "TEXT"
+    },
+    {
+      "name": "vendor_contact_number",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_by",
+      "type": "TEXT"
+    },
+    {
+      "name": "created_at",
+      "type": "TEXT"
+    },
+    {
+      "name": "version",
+      "type": "INTEGER"
+    }
+  ],
+  "schema_migrations": [
+    {
+      "name": "name",
+      "type": "TEXT"
+    },
+    {
+      "name": "version",
+      "type": "INTEGER"
+    },
+    {
+      "name": "applied_at",
+      "type": "TEXT"
+    }
+  ]
+}

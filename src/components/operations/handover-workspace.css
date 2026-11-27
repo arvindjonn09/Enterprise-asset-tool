@@ -1,0 +1,32 @@
+.handover-form{grid-template-columns:1fr}
+.handover-form fieldset{border:1px solid var(--border);border-radius:12px;display:grid;gap:12px;margin:0;min-width:0;padding:12px 14px}
+.handover-form legend{font-weight:700;padding:0 6px}
+.handover-form h3{font-size:14px;margin:6px 0 0}
+.handover-pair{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.handover-employee{background:var(--surface-soft);border-radius:10px;display:grid;gap:4px;padding:10px 12px}
+.handover-employee p,.handover-notes,.handover-confirmed,.handover-meta{margin:0}
+.handover-meta,.form-help-text{color:var(--muted);font-size:13px;margin:0}
+.handover-device-picker{border:1px solid var(--border);border-radius:10px;display:grid;gap:2px;max-height:240px;overflow:auto;padding:6px}
+.operations-form .handover-check,.handover-check{align-items:center;display:flex;gap:8px;grid-template-columns:none}
+.handover-check input{width:auto}
+.handover-device-picker .handover-check{border-radius:8px;padding:6px 8px}
+.handover-device-picker .handover-check:hover{background:var(--surface-soft)}
+.handover-radios{align-items:center;display:flex;flex-wrap:wrap;gap:16px}
+.handover-term-edit,.handover-item-actions{align-items:center;display:flex;flex-wrap:wrap;gap:8px}
+.handover-item-actions button,.handover-term-edit button{background:var(--surface);border:1px solid var(--border);border-radius:9px;color:var(--text);cursor:pointer;font:inherit;padding:6px 10px}
+.handover-item{flex-wrap:wrap}
+.handover-return{flex-basis:100%}
+.handover-term{background:color-mix(in srgb,var(--success) 14%,transparent);border-radius:999px;color:var(--success);font-size:12px;font-weight:700;padding:4px 9px;white-space:nowrap}
+.handover-term.temporary{background:var(--warning-soft);color:var(--warning)}
+.handover-term.returned{background:var(--surface-soft);color:var(--muted)}
+.handover-confirmed{color:var(--success);font-weight:600}
+.handover-actions{display:grid;gap:8px;margin-top:12px}
+.handover-actions summary,.handover-history summary{cursor:pointer;font-weight:600}
+.handover-actions form{margin-top:8px}
+.handover-history{margin-top:12px}
+.operation-status.handover-received{background:color-mix(in srgb,var(--success) 14%,transparent);color:var(--success)}
+.operation-status.handover-awaiting{background:var(--warning-soft);color:var(--warning)}
+.operation-status.handover-problem{background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger)}
+.operation-status.handover-cancelled{color:var(--muted)}
+.operations-section-title{font-size:16px;margin:24px 0 10px}
+@media (max-width:720px){.handover-pair{grid-template-columns:1fr}}

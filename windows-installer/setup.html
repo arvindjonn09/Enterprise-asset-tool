@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Set up AssetHalo</title>
+  <link rel="stylesheet" href="setup.css">
+</head>
+<body>
+  <main>
+    <span class="brand">AssetHalo</span>
+    <h1>Your workspace,<br>on your desktop.</h1>
+    <p>Enter the secure server address provided by your administrator. Your team’s data stays on that server.</p>
+    <form id="setup">
+      <label for="server">Server address</label>
+      <input id="server" type="url" placeholder="https://assets.yourcompany.com" required autocomplete="url">
+      <p id="error" role="alert"></p>
+      <button type="submit">Connect to workspace</button>
+    </form>
+  </main>
+  <script src="setup.js"></script>
+</body>
+</html>

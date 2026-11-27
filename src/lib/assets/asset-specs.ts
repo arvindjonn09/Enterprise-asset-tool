@@ -1,0 +1,56 @@
+export const assetTypes = [
+  "Laptop",
+  "Monitor",
+  "Desktop",
+  "Server",
+  "Mobile phone",
+  "Tablet",
+  "Printer",
+  "Network equipment",
+  "Dock",
+  "Headset",
+  "Charger",
+  "Keyboard",
+  "Mouse",
+  "Other accessory",
+  "Other",
+] as const;
+
+export function modelsForBrand(modelsByBrand: Record<string, string[]>, brand: string) {
+  const selected = brand.trim().toLowerCase();
+  return [...new Set(Object.entries(modelsByBrand)
+    .filter(([key]) => !key.trim() || key.trim().toLowerCase() === selected)
+    .flatMap(([, models]) => models))].sort((a, b) => a.localeCompare(b));
+}
+
+export const specRequiredAssetTypes = [
+  "Laptop",
+  "Desktop",
+  "Server",
+  "Mobile phone",
+  "Tablet",
+];
+
+const specRequiredLookup = new Set([
+  ...specRequiredAssetTypes.map((type) => type.toLowerCase()),
+  "mobile",
+]);
+
+export function assetTypeRequiresSpecs(assetType: unknown) {
+  return (
+    typeof assetType === "string" &&
+    specRequiredLookup.has(assetType.trim().toLowerCase())
+  );
+}
+
+export const specRequiredAssetTypesLabel = "laptops, desktops, servers, mobile phones and tablets";
+
+export const repairCurrencies = [
+  { code: "AUD", label: "Australia" },
+  { code: "INR", label: "India" },
+  { code: "SGD", label: "Singapore" },
+  { code: "MYR", label: "Malaysia" },
+  { code: "PHP", label: "Philippines" },
+  { code: "MOP", label: "Macau" },
+  { code: "CNY", label: "China (Beijing)" },
+] as const;

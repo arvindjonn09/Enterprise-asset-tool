@@ -1,0 +1,10 @@
+.m365-profile { background: var(--surface); margin-top: 20px; }
+.m365-profile > header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.m365-profile h2, .m365-profile h3 { margin: 0; }
+.m365-profile p, .m365-profile dd { color: var(--muted); line-height: 1.6; }
+.m365-detail-card { display: grid; gap: 18px; padding: clamp(16px, 3vw, 28px); border: 1px solid var(--border); border-radius: 14px; background: var(--surface-soft); min-width: 0; }
+.m365-detail-card h3 { font-size: 23px; }.m365-detail-card h4 { font-size: 16px; margin: 12px 0 0; }.m365-detail-card p { margin: 0; }
+.m365-detail-card summary { cursor: pointer; padding: 12px 0; font-weight: 600; }
+.m365-device-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
+.m365-device-card { display: grid; align-content: start; gap: 9px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; min-height: 64px; color: var(--text); text-decoration: none; text-align: left; overflow-wrap: anywhere; }
+.m365-device-card small, .m365-device-card span { color: var(--muted); }.m365-device-card:hover, .m365-device-card[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); }

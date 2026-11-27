@@ -1,0 +1,51 @@
+{
+  "name": "assethalo-desktop",
+  "version": "1.0.2",
+  "private": true,
+  "description": "AssetHalo Windows desktop client",
+  "author": "AssetHalo",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test policy.test.cjs",
+    "test:smoke": "electron smoke.cjs",
+    "verify:package": "node verify-package.cjs",
+    "build": "electron-builder --win nsis --x64"
+  },
+  "build": {
+    "appId": "com.assethalo.desktop",
+    "productName": "AssetHalo",
+    "asar": true,
+    "afterPack": "./harden.cjs",
+    "directories": {
+      "output": "../dist"
+    },
+    "files": [
+      "main.cjs",
+      "policy.cjs",
+      "setup-preload.cjs",
+      "setup.html",
+      "setup.js",
+      "setup.css",
+      "version.json"
+    ],
+    "win": {
+      "icon": "icon.png",
+      "target": "nsis",
+      "artifactName": "AssetManagement-Setup.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false
+    }
+  },
+  "devDependencies": {
+    "@electron/fuses": "2.1.3",
+    "electron": "44.5.1",
+    "electron-builder": "26.15.3"
+  }
+}

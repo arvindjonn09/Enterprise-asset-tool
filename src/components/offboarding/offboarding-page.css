@@ -1,0 +1,31 @@
+.offboarding .onboarding-summary button[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 3px 0 var(--accent); }
+.offboarding .onboarding-summary button[aria-pressed='true'] span { color: var(--accent); }
+.offboarding .offboarding-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.4fr); align-items: center; gap: 24px; width: 100%; padding: 22px; text-align: left; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: var(--surface); color: var(--text); font-size: 13px; font-weight: 400; }
+.offboarding .offboarding-row:last-child { border-bottom: 0; }
+.offboarding-row > span { min-width: 0; overflow-wrap: anywhere; }
+.offboarding-row strong { font-weight: 600; }
+.offboarding-row small { display: block; margin-top: 6px; color: var(--muted); font-size: 12px; }
+:is(.offboarding, .offboarding-dialog) .offboarding-amber { padding: 8px 10px; border-radius: 6px; background: var(--warning-soft); color: var(--warning); font-size: 12px; line-height: 1.6; }
+.offboarding-empty { margin: 0; padding: 56px 24px; color: var(--muted); text-align: center; font-size: 14px; }
+.offboarding > p[role='status'] { border: 1px solid var(--success); border-radius: 8px; padding: 12px 16px; color: var(--success); background: var(--success-soft); }
+.return-settings { margin-top: 28px; padding: 0 22px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.return-settings > summary { padding: 20px 0; color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer; line-height: 1.6; }
+.return-settings > a { color: var(--accent); font-size: 13px; }
+.return-settings p { color: var(--muted); font-size: 13px; line-height: 1.65; }
+.return-settings form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 22px 0; padding-top: 20px; border-top: 1px solid var(--border); }
+.return-settings form h3 { grid-column: 1 / -1; margin: 0; font-size: 15px; }
+.return-settings form button { justify-self: start; align-self: end; }
+.offboarding-dialog .offboarding-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-top: 20px; }
+.offboarding-form > :is(.offboarding-source, p, button) { grid-column: 1 / -1; }
+.offboarding-form > button { justify-self: end; }
+.offboarding-dialog > form:not(.offboarding-form) { display: block; }
+.offboarding-dialog h3 { margin: 24px 0 14px; font-size: 15px; font-weight: 650; }
+.offboarding-dialog .return-device { display: grid; gap: 16px; min-width: 0; margin: 18px 0; padding: 20px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-soft); }
+.return-device legend { max-width: 100%; padding: 0 8px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.return-device p { margin: 0; }
+.offboarding-dialog .email-source { padding: 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-soft); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; line-height: 1.7; }
+@media (max-width: 700px) {
+  .offboarding .offboarding-row { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 18px; }
+  .return-settings { padding: 0 16px; }
+  .return-settings form, .offboarding-dialog .offboarding-form { grid-template-columns: minmax(0, 1fr); }
+}

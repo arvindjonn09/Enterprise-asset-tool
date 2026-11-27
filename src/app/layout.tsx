@@ -1,0 +1,30 @@
+import type { Metadata, Viewport } from 'next';
+import { headers } from 'next/headers';
+import { PwaRuntime } from '@/components/pwa/pwa-runtime';
+import './globals.css';
+import './workspace-design.css';
+import './brand-design.css';
+
+export const metadata: Metadata = {
+  title: { default: 'Asset Management', template: '%s · Asset Management' },
+  description: 'Every asset. Accounted for.',
+  applicationName: 'Asset Management',
+  icons: {
+    icon: { url: '/logo.png', type: 'image/png' },
+    shortcut: '/logo.png',
+    apple: '/logo.png',
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#f4f6f8' },
+    { media: '(prefers-color-scheme: dark)', color: '#111f2c' },
+  ],
+};
+
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const nonce = (await headers()).get('x-nonce') || undefined;
+  const themeScript = `try{const saved=localStorage.getItem('assets-theme');document.documentElement.dataset.theme=saved==='light'||saved==='dark'?saved:matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'}catch{}`;
+  return <html lang="en" suppressHydrationWarning><head><script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeScript }} /></head><body>{children}<PwaRuntime /></body></html>;
+}

@@ -1,0 +1,257 @@
+# Current code map
+
+This is the authoritative feature index for Claude and Codex. Find the relevant
+row and read only its matching notes. For architecture, use [codebase-guide.md](codebase-guide.md).
+Paths describe the current application, not a future folder layout.
+
+## Conventions
+
+Paths are relative to the application root. In the screen table, Page means a
+directory under src/app/(pages) containing page.tsx; UI and CSS are under
+src/components; API means a directory under src/app/api containing route.ts;
+Logic is under src/lib. Shared CSS means src/app/globals.css and
+src/app/brand-design.css. Directory entries mean search there, not read all files.
+Run npm script names below with npm run <name>, using the Node setup in AGENTS.md.
+These are starting checks; the mandatory route gates still apply. Before running
+any write-capable check, follow the first-priority no-fake-data and data-preservation
+rule in AGENTS.md: verify a disposable isolated target; never change real data.
+
+## Screens
+
+| Feature / Page | Main UI | API | Logic | CSS | Starting check |
+| --- | --- | --- | --- | --- | --- |
+| Help & resources: help-resources, help-resources/pdf/[id] | help-resources/help-resources-page.tsx, help-resources/pdf-viewer.tsx | help-resources, help-resources/upload, help-resources/files/[id], help-resources/feedback | help-resources/core.mjs, help-resources/files.mjs; schema in core/database/migrations/help-resources.ts | help-resources/help-resources.css | test:help-resources; HELP_UI_CHECK=1 for browser screenshots |
+| Local auth: (auth)/login, (auth)/forgot-password, (auth)/reset-password, (auth)/change-password, (auth)/verify-email, welcome after every sign-in | auth/login-form.tsx, auth/forgot-password-form.tsx, auth/auth-form-shell.tsx, auth/first-login-welcome.tsx; sibling forms | auth/login, auth/reset-password, auth/change-password, auth/verify-email, auth/logout | auth/auth-store.ts, auth/page-auth.ts, auth/permissions.ts | auth/first-login-welcome.module.css; shared CSS | test:password-reset, test:authorization |
+| Microsoft SSO: (auth)/login, welcome after every sign-in | auth/login-form.tsx, auth/first-login-welcome.tsx | auth/microsoft/start, auth/microsoft/callback | auth/microsoft-auth.ts, auth/auth-store.ts | auth/first-login-welcome.module.css; shared CSS | test:microsoft, test:security |
+| Home dashboard: overview | assets/asset-module-page.tsx â†’ assets/assets-page.tsx â†’ dashboard/executive-home.tsx | assets, onboarding, offboarding | assets/asset-management.ts; src/lib/dashboard/location-summary.ts; calculations in src/components/dashboard/executive-overview.ts and src/components/dashboard/warranty-summary.ts | dashboard/executive-home.css, assets/assets-page.css | test:home-ui; node scripts/executive-overview-smoke.mjs |
+| Assets: assets, assets/[id] (scan: deferred, /scan redirects to /assets; native handler parked in assets-page.tsx) | assets/asset-module-page.tsx, assets/assets-page.tsx, assets/asset-register-fields.tsx, assets/asset-filters.tsx | assets | assets/asset-management.ts, assets/asset-specs.ts, assets/laptop-register.ts | assets/assets-page.css, assets/asset-filters.css | test:lifecycle, test:desktop-register |
+| Employees: employees | assets/asset-module-page.tsx â†’ assets/assets-page.tsx | assets | assets/asset-management.ts | assets/assets-page.css | test:lifecycle |
+| Assignments / returns: allocations | assets/asset-module-page.tsx â†’ assets/assets-page.tsx, assets/bulk-allocation-dialog.tsx | assets (`previewBulkAllocation`, `bulkAssign`) | assets/bulk-allocations.ts, assets/asset-management.ts, operations/handovers.ts | assets/assets-page.css | test:lifecycle |
+| Dispatch: dispatch, dispatch/[id]/print | assets/assets-page.tsx; print UI in page | assets | assets/asset-management.ts | assets/assets-page.css; src/app/(pages)/dispatch/[id]/print/print.css | test:dispatch |
+| Activity / decommission: activity, assets | assets/assets-page.tsx | assets | assets/asset-management.ts | assets/assets-page.css | test:lifecycle; Activity merges assignment/return/decommission records with audit events for users who have audit access, including asset create/update field summaries |
+| Stocktakes / repairs: stocktakes, stocktakes/[stocktakeId], repairs | operations/operations-module-page.tsx â†’ operations/operations-page.tsx; operations/stocktake-photo-batch.tsx | operations, stocktake-photos | operations/asset-operations.ts, operations/stocktake-photos.ts, operations/stocktake-offline.ts | operations/operations-page.css | test:operations, test:camera-quality, test:device-label; the asset lifecycle timeline (AssetLifecycleDetails, ordered by compareLifecycleEvents in assets/lifecycle-order.mjs) shows repair events from repairHistory in the assets API, with repair cost sent only to view_asset_financials roles. Repair currency list: repairCurrencies in assets/asset-specs.ts; migration and fallback in core/database/migrations/repair-currency.ts (no stored currency reads as the asset's purchase currency, then AUD; asset_repairs is raw in the application export, so blank means that fallback). Financial reports: repair spend follows the repair's currency, repair counts include every repair, and per-asset TCO and vendor-spend repair totals add only the asset's own currency |
+| Handovers: handovers, public handover | operations/operations-page.tsx â†’ operations/handover-workspace.tsx; public/public-handover.tsx | operations (`?view=handovers`, handover commands), handover (public token) | operations/handovers.ts (grouped handovers); legacy per-device rows in operations/asset-operations.ts | operations/handover-workspace.css, operations/operations-page.css; src/app/(pages)/handover/public-handover.css | test:operations, test:dispatch, test:m365-users |
+| Notifications: notifications | operations/operations-module-page.tsx â†’ operations/operations-page.tsx | operations | operations/asset-operations.ts; delivery in scripts/notification-worker.mjs | operations/operations-page.css | test:operations, test:offboarding |
+| Onboarding: onboarding | onboarding/onboarding-page.tsx | onboarding | onboarding/onboarding.ts, onboarding/onboarding-core.mjs | onboarding/onboarding-page.css | test:m365-users (includes lifecycle and manual transfer to Employees; no dedicated onboarding npm script) |
+| Offboarding: offboarding | offboarding/offboarding-page.tsx | offboarding | offboarding/offboarding.ts, offboarding/offboarding-core.mjs, microsoft/microsoft-mail.mjs | offboarding/offboarding-page.css | test:offboarding |
+| IT finance / budgets: financials, admin/financials | finance/financial-intelligence-page.tsx, finance/financial-setup-page.tsx | it-finance | finance/it-finance.ts, finance/it-finance-summary.ts, finance/it-finance-types.ts | finance/financial-budget.css | test:it-finance |
+| Microsoft directory / Intune / Teams: admin | administration/user-administration.tsx, microsoft/integration-administration.tsx | microsoft | microsoft/microsoft-integration.ts, microsoft/microsoft-directory-core.mjs, microsoft/mailbox-settings.mjs | administration/user-administration.css | test:microsoft |
+| Microsoft 365 users: m365-users, m365-users/[userId] | microsoft/m365-users-page.tsx, microsoft/m365-user-details.tsx | m365-users | microsoft/m365-users.ts | microsoft/m365-user-details.css, operations/operations-page.css, assets/assets-page.css | test:m365-users |
+| User administration: admin | administration/user-administration.tsx | users | auth/auth-store.ts, auth/permissions.ts | administration/user-administration.css | test:user-administration, test:authorization |
+| Organisation / locations / restore / welcome video: admin, admin/settings | administration/organisation-locations.tsx, administration/organisation-settings.tsx | assets (`saveReference`), offboarding (`location`), settings, settings/restore, settings/welcome-video | assets/location-address.ts, assets/return-locations.ts, database/database-restore.ts, auth/auth-store.ts | administration/user-administration.css | node scripts/location-address-smoke.mjs; node scripts/location-hierarchy-api-smoke.mjs; test:backup |
+| Profile: profile | profile/profile-page.tsx, profile/sidebar-profile.tsx | profile | profile API; auth/auth-store.ts, profile/profile-types.ts | profile/profile-page.css | test:profile |
+| Reports / exports: reports | assets/assets-page.tsx, assets/report-builder.tsx, assets/summary-report-builder.tsx | reports/[report], assets | reporting/asset-report.ts, reporting/people-report.ts, reporting/summary-report.ts, reporting/application-export.ts, reporting/reporting-auth.ts | assets/assets-page.css | test:reports; people reports reuse company-scoped employees, allocations, and location hierarchy through /api/assets?reportType=people; pivot summary report (drag fields into rows/columns, multi-select filters) previews with buildSummaryReport and exports the same table via /api/assets?format=summary-xlsx (summaryQuery/parseSummaryQuery) |
+| Public information: privacy, support, data-request | public/public-info-page.tsx | None | Content in each page | Shared CSS | No dedicated test; inspect rendered pages |
+
+## Shared infrastructure and workers
+
+User-facing navigation names are Overview, Assets, Employees, Microsoft 365 users, Assignments & returns, Onboarding, Offboarding, Handovers, Stocktakes, Repairs, Dispatch, Activity log, Reports, Financials, Notifications, Administration, and Help & resources. `app-navigation.ts` drives desktop and mobile labels; existing URLs and internal action IDs remain unchanged. Onboarding employee links use Employees consistently. Check: `node scripts/page-names-smoke.mjs` (isolated browser/navigation screenshots); Microsoft 365/onboarding selectors in `test:m365-users` follow these labels.
+
+These have no standalone screen or feature CSS unless listed above. Paths here
+are root-relative.
+
+| Concern | Start here | Starting check |
+| --- | --- | --- |
+| Financial events / rules API (no dedicated screen) | src/app/api/financial/route.ts â†’ src/lib/finance/financial-intelligence.ts, src/lib/finance/financial-schema.ts | test:financial |
+| Dashboard metrics API (separate from home loading) | src/app/api/dashboard/route.ts â†’ src/lib/dashboard/dashboard.ts, src/lib/dashboard/metric-dictionary.ts | No dedicated npm script; inspect API and metric definitions |
+| SQLite / startup / migrations | src/lib/database/assets-db.ts, src/lib/database/db-path.ts, src/instrumentation.ts, src/lib/assets/asset-management.ts, src/core/database/migrations | test:backup, test:lifecycle |
+| Backup / restore | scripts/backup.mjs, scripts/check-backup.mjs, scripts/restore.mjs, src/lib/database/database-restore.ts, src/lib/database/schema-v11-contract.json | test:backup |
+| Permission / HTTP security | src/lib/auth/page-auth.ts, src/lib/auth/permissions.ts, src/proxy.ts, src/lib/http | test:authorization, test:security |
+| Sync / email / notification workers | scripts/microsoft-sync.mjs, scripts/notification-worker.mjs, scripts/worker-loop.mjs, src/lib/microsoft, src/lib/email/mailer.ts | test:microsoft, test:offboarding |
+| Navigation / branding | src/components/navigation/app-navigation.ts, src/components/navigation/app-sidebar-nav.tsx, src/components/navigation/app-mobile-nav.tsx, src/components/shared/product-brand.tsx, design/brand-rules.md, src/app/brand-design.css | node scripts/native-navigation-smoke.mjs; visual check |
+| Modal dialogs (focus trap, Escape, focus return) | src/components/shared/accessible-dialog.tsx (`AccessibleDialog`), used by assets/assets-page.tsx and onboarding/onboarding-page.tsx; styles `.backdrop`/`.dialog` in assets/assets-page.css | keyboard check on Add Asset and Onboarding Add request |
+| PWA / releases | src/components/pwa, public/sw.js, src/lib/releases/app-release.ts, src/app/api/app-release/windows/route.ts, src/app/api/app-release/android/route.ts | test:offline; node scripts/app-update-smoke.mjs |
+| Windows client | windows-installer/package.json, windows-installer | desktop:test |
+| Docker / production | Dockerfile, Dockerfile.tls, docker-compose.yml (existing deployment), docker-compose.fresh.yml, deploy, PRODUCTION.txt, scripts/install-docker.ps1, scripts/install-docker.sh, scripts/setup-production.mjs | test:production; fresh installs use the portable Compose file and prompt for organisation, administrator email and local port; FULL route for changes |
+
+Docker build context is filtered by `.dockerignore`: generated `.agent-evidence` and `.codex-workflow-checks-*` trees, the separate root Windows installer source, and nested host dependencies/build caches/private environment or SQLite/TLS files stay out of Linux images. `public/downloads` and the Dockerfile's explicitly copied worker modules remain included. Build EOF plus an unavailable Docker engine indicates a Docker Desktop/engine connection failure; confirm engine recovery before retrying. Do not prune caches, reset Docker or remove volumes to recover a failed code build.
+
+## Search anchors and confusing connections
+
+### Help & resources
+Authenticated users including finance can browse published items, and submit/read
+their own feedback. Company administrators manage drafts, nested folders, ordered
+guides, announcements, issues and feedback responses. Uploads stream to UUID files
+in the database directory's help-resources folder, outside public. The upload
+endpoint alone permits 250 MiB through nginx. Uploads validate file contents,
+including single X.509 `.crt`/`.cer` certificates capped at 1 MiB. File endpoints enforce organisation,
+publication/ancestor visibility and range access. PDF iframe previews use the
+authenticated PDF-only viewer with PDF.js canvas rendering, no document scripts,
+forms or HTML annotations. `scripts/copy-pdf-assets.mjs` copies the pinned package's
+worker, font maps and license to public/vendor/pdfjs before build/dev; these files
+are third-party viewer assets, never uploaded documents.
+Backups carry `<snapshot.sqlite>.help-resources` sidecars with checksums through
+`src/lib/database/help-files-backup.mjs`. CLI restore copies missing blobs only;
+online database restoration requires all referenced blobs already present.
+Certificate files are downloadable resources only; this feature does not issue,
+renew, or install certificates.
+
+### Home dashboard
+User priorities show due and overdue counts. Legacy blocked-filter links return 400 and stay fail-closed on the work list. The selected period displays its inclusive cutoff and the next scheduled onboarding or offboarding outside it. Open requests with blank or invalid dates are shown separately and closed requests are excluded. Column labels are grouped case-insensitively to agree with linked request filters. The panel refreshes on visible focus, visibility return, browser history/restoration, and every 30 seconds while visible, with abort/stale-response guards. Background refresh retains count links and keyboard focus for unchanged filters; changed filters hide stale figures. Onboarding/offboarding saves and the matrix share the same company-scoped request tables.
+User Section 2 is `src/components/dashboard/workforce-overview.tsx` with scoped styles in `workforce-overview.css`. It derives real headcount from the already permission/company-scoped `/api/assets` employee response using `src/lib/dashboard/workforce-summary.ts`; no additional API, employee names, schema changes, or fallback counts. Active Full-time and Contractor employees count once by ID. Drill-down: employment type â†’ region â†’ smaller country chart; breadcrumbs, Close and Back preserve keyboard focus. All header geography applies, and User filter options include active employee corporate-country/state geography through `overviewGeographies`. Country totals use `employeeGeography`, including its established APAC fallback for unmapped sites, and label missing countries Unclassified. Other active classifications are explicitly excluded rather than merged. User sections always show drag, up/down and Hide controls beside each heading, like Asset view; Customise layout provides Show and Reset. User layout is persisted under `igt-home-user-layout-v1` independently of Asset layout. Priorities remain mounted when reordered. Checks: `node scripts/workforce-summary-smoke.mjs` (memory-only), `node scripts/user-overview-ui-smoke.mjs` (isolated DB/browser, including workforce/filters/layout).
+`overviewRegions` in `src/lib/dashboard/location-summary.ts` supplies APAC, EMEA, N-America and L-America in that order to the header dropdown and the all-regions priorities matrix, including zero-count regions. All regions is the combined filter, not a stored region. Additional names entered in Administration's existing location Region field appear automatically; names are trimmed and deduplicated without case sensitivity. A selected region still shows its countries. No location/country assignments are changed by these defaults.
+`src/app/(pages)/overview/page.tsx` reads `view=user` and passes the mode through the asset wrapper to the shared `ExecutiveHome` header. `region`, `country`, `area`, and `site` query parameters preserve header geography across modes and shared links; browser preferences supply defaults only when geography parameters are absent. Mode/filter changes use router.replace without scrolling. The asset body remains in `executive-home.tsx`; `src/components/dashboard/user-overview.tsx` renders user priorities, workforce charts, and the explicitly unconnected accounts/access section. `GET /api/overview/users/priorities` uses the existing view_asset_management permission and company-scoped data access in `src/lib/dashboard/user-priorities-data.ts`; no export permission is needed for dashboard counts. With a selected region, response `regions`/`byRegion` keys are country columns; without one they are region columns. All header geographic filters constrain counts. `src/lib/dashboard/user-priorities.ts` validates periods, builds counts, and sums columns in the client. Due covers today through today+1/7/14/30 inclusively, unfinished overdue work ignores that window; company timezone defines today. Completed/transferred onboarding and completed offboarding are excluded. Styling reuses the existing eo-tabs, panels, table and pills. Each due/overdue figure links to its work list with period, header scope and region/country column. `src/components/dashboard/use-priority-filter.tsx` resolves matching request IDs through the same company-scoped priorities API (`priority`, `work`, `column`); `priorityMatches` is shared by counts and drill-down. Filtered offboarding includes both received and holding requests; both lists provide Clear priority filter and loading/error/empty states. Checks: `node scripts/user-priorities-smoke.mjs`; `node scripts/user-overview-ui-smoke.mjs`.
+Browser/API check: `node scripts/user-overview-ui-smoke.mjs` creates a fresh temporary database and isolated Next output, disables operational mail, and checks URL filters/history, keyboard mode switching, shared-header identity, cancellation/loading dimensions, returned allocations, permissions and responsive light/dark screenshots. Disposable output is retained for diagnosis.
+
+In Administration → Organisation lists → Locations, leaving the postal address field fills recognised geography through `geographyFromAddress`. The existing place name stays attached to saved sites. `location-reference.json` uses [UN M49](https://unstats.un.org/unsd/methodology/m49/overview/) country and area codes. APAC covers Asia outside Western Asia, plus Oceania. EMEA covers Europe, Africa and Western Asia. NA follows Northern America and LATAM follows Latin America and the Caribbean. Taiwan is included in APAC and Kosovo in EMEA. Antarctica has no business region. NA and LATAM keep the stored `N-America` and `L-America` keys. First-level subdivision names and codes come from [Unicode CLDR 48](https://github.com/unicode-org/cldr/tree/release-48/common), with the [Unicode licence](../public/vendor/location-data-LICENSE.txt). Addresses are parsed locally. Incomplete or ambiguous geography can be supplied in the form.
+The overview page selects view="overview". The asset wrapper supplies workspace
+and permission props; assets-page.tsx loads /api/assets and passes data to
+ExecutiveHome. The home component separately fetches /api/onboarding and
+/api/offboarding. Its Notifications tab derives alerts from those records and
+asset data; it is separate from the /notifications screen. Search ExecutiveHome,
+overviewSnapshot, movement, alerts, assetTag, employeeName, and sydneyDate in the
+listed files. /api/dashboard is a separate metrics endpoint.
+The fourth home section uses the Region, Country, State, Place, Type and Asset type filter order. The cascading geography selectors start at All regions and use saved location regions. The table and `overview-xlsx` export both pass the selected region to `overviewLocationSummary` in `src/lib/dashboard/location-summary.ts`.
+Asset geography uses the configured location hierarchy; employee geography
+prefers imported Corp Country/Corp State and falls back to the location
+hierarchy. User summaries count active employees and unreturned allocations
+without showing names. Filtered Excel summaries use `/api/assets?format=overview-xlsx`
+and require the existing canExport permission.
+When Assets is selected, `overviewAssetTypes` supplies the asset-type selector from current register records (case/space variants deduplicated). `overviewLocationSummary` accepts an optional assetType filter for asset totals only. The same filter is sent to `overview-xlsx`; filtered Excel includes an Asset type column and rejects unknown types. Users ignores assetType; switching view or Reset filters clears the selector. Checks: `node scripts/location-asset-types-smoke.mjs`; isolated API/Excel/browser coverage: `node scripts/location-asset-types-ui-smoke.mjs`.
+
+### Shared asset screens
+Employee bulk import (`employeeImportColumns`/`Import` in assets-page.tsx â†’
+`bulkImport` kind `employees`) takes the HR export: Employee Name, Email,
+Employee Status, Employee Class, Job Title, Company Code, Supervisor Name, Work
+Location Code, Work Location, Corp State, Corp Country. Email matches existing
+employees; rows without Email/Name are skipped ("Missing information"). A blank or
+unknown Work Location adds the employee with a row warning (location unset/kept). hrEmployeeStatus /
+hrEmploymentType map values; Inactive never bypasses offboarding. The preview
+compares each row with the app (`employeeImportFields` â†’ result `changes`) and
+lists active people at the file's locations who are missing (`notInFile`, review
+only). Supervisor Name becomes the reporting manager: matched by unique employee
+name with an email, upserted into asset_reporting_managers, set as
+reporting_manager_id (Excel wins over a hand-set manager). Managers are no longer
+restricted to the employee's department. The Edit form picker also lists active
+employees with an email ("employee:<id>"); saveEmployee turns the pick into a
+reporting manager (insertReportingManager, needs canAllocate). HR codes are stored in asset_employees
+company_code, work_location_code, corp_state, corp_country. No onboarding
+requests are created. Employee imports accept up to 2,000 rows; asset and desktop
+register imports remain capped at 1,000. Covered by test:lifecycle.
+Employee forms use `assets/reporting-manager-picker.tsx` (one type-ahead datalist over managers and
+eligible employees; hidden `reportingManagerId`) to pick a manager or
+enter a new manager name/email. `saveEmployee` reuses a matching company
+email or calls `saveReportingManager` inside the employee transaction, so a failed
+employee save does not leave a new manager behind. New managers inherit the
+employee department/location and retain existing manager permissions and limits.
+
+Allocations has a Bulk Assign dialog (`assets/bulk-allocation-dialog.tsx`) with a
+downloadable Excel template containing Employee Email, Asset Type, and Serial Number.
+The preview is server validated against company-scoped active employees and available
+registered assets; users can edit or remove rows and must resolve every row before save.
+Saving rechecks the rows in one transaction, creates assignments and the usual grouped
+handover records per employee, then sends the existing handover notices. A blank serial
+is editable in the preview but cannot identify an asset until filled. Existing assignments,
+unknown records, type mismatches, and duplicate serials are not saved.
+
+Assets, employees, allocations, dispatch, activity, reports, and overview
+share assets-page.tsx. Inspect the page's view prop, then search "view ===",
+initialView, or the matching action in src/app/api/assets/route.ts. For assignments
+and returns, search allocation, assign, return, assetTag, and employeeName in
+src/lib/assets/asset-management.ts. Trace the matched action to its imported
+service. Decommission is an asset action, not a separate page.
+The asset detail's Assign action preselects that asset; the shared assignment
+dialog remains searchable when opened from other screens.
+
+### Operations and notifications
+operations-module-page.tsx is the access/context wrapper. Rendering and fetches
+live in operations-page.tsx, which uses /api/operations for several kinds. Search
+OperationKind, Notifications, Stocktakes, Repairs, or Handovers. Notification
+data and read actions are in listOperations, markNotificationRead, and
+generateWarrantyNotifications in src/lib/operations/asset-operations.ts. Start
+at scripts/notification-worker.mjs for delivery problems.
+Repair intake asset search is in RepairForm in operations-page.tsx; the repairs
+list also uses the page-level Search repairs filter.
+
+### Handovers
+One grouped handover per issue: asset_handover_requests + asset_handover_items
+(allocations) + asset_handover_events (immutable history), schema in
+src/core/database/migrations/handover-requests.ts. issueHandover groups
+allocations and is called by createHandover (Handovers page), the assets route
+`assign`/M365 assign (assignM365Assets) and `completeDispatch`. Temporary means
+the allocation has expected_return_at; makeHandoverDevicePermanent clears it.
+The confirmation link goes only to the employee and is never queued; IT support
+(companies.it_support_email, Organisation settings) and the reporting manager
+get sendNotice copies without it. Public /api/handover checks grouped tokens
+first, then legacy asset_handovers, and is throttled by allowPublicRequest.
+Those copies include asset tag, type, brand/model, serial, and return status;
+the per-recipient outbox fallback is assembled in deliverNotice.
+Worker alerts: unconfirmed handovers and overdue temporary devices.
+
+### Microsoft SSO versus integrations
+
+Security setup and production acceptance: `docs/microsoft-integration-security.md`.
+`mailboxConfig` releases Graph mailbox credentials only to the company matching
+`ONBOARDING_COMPANY_SLUG` / `OFFBOARDING_COMPANY_SLUG`, even when another company
+has saved enabled mailbox settings. Missing ownership disables Graph sending and
+intake. SMTP retains its separate `SMTP_COMPANY_SLUG` gate. Regression:
+`node scripts/microsoft-mail-smoke.mjs` (in-memory DB, mocked network).
+SSO starts in the login page/form, then
+src/app/api/auth/microsoft/start/route.ts â†’
+src/app/api/auth/microsoft/callback/route.ts â†’ src/lib/auth/microsoft-auth.ts.
+Search microsoftSsoEnabled, beginMicrosoftLogin, and completeMicrosoftLogin.
+Directory sync, Intune, Teams, mail, and M365 user management use the separate
+Microsoft rows above. Auth/permission changes always require FULL.
+
+### Sign-in welcome video
+Every successful local sign-in and Microsoft SSO callback checks the user's
+`user_profiles.welcome_video_enabled` preference. It defaults on for existing
+and new users; users can turn it off or on from `/profile`. When enabled, users
+who must set a permanent password first are sent to the protected `/welcome`
+screen after completing that step. Verified invitations retain their
+first-login welcome flow. The screen plays `/api/settings/welcome-video`, which
+serves the authenticated user's organisation-specific MP4 from SQLite or the
+built-in `public/first-login-welcome.mp4` when no custom video is configured.
+Company administrators can upload an MP4 up to 10 MB or restore the built-in
+clip from `/admin/settings`; uploads are validated and audited, and the endpoint
+supports byte ranges for browser playback. The video plays muted across the full
+browser viewport without native timeline controls;
+playback completion and Skip continue to the user's normal role-based sign-in
+destination. Reduced-motion preferences prevent autoplay and offer an explicit
+Play button; playback errors show a message and keep the user on the welcome
+screen.
+
+## Bounded investigation
+
+Run from the application root. Examples:
+
+    rg -n 'ExecutiveHome|/api/assets' src/components/assets/assets-page.tsx
+    rg -n 'Notifications|/api/operations' src/components/operations/operations-page.tsx
+    rg -n 'allocation|assign|return' src/app/api/assets/route.ts
+    rg -n 'beginMicrosoftLogin|completeMicrosoftLogin' src/lib/auth/microsoft-auth.ts
+    Get-Content -LiteralPath 'src/components/assets/assets-page.tsx' | Select-Object -Skip 650 -First 50
+
+Choose the bounded read from search results; the example offset is not a stable
+reference. Follow imports/callers only as needed to trace the flow. For background
+problems start with the worker, then its service and relevant health check.
+Never inspect secrets or database contents to navigate the code. Skip generated,
+dependency, and release folders as specified in AGENTS.md.
+
+## Maintenance
+
+Update this map in the same change when primary components, APIs, services, CSS,
+test commands, or feature flows change. Verify paths and commands from disk; use
+symbols/search anchors instead of stored line numbers. Keep feature locations
+here and architecture explanations in codebase-guide.md.
+
+Reporting manager manual entry: `ReportingManagerPicker` is shared by employee and dispatch create/edit forms. `resolveReportingManager` in `assets/asset-management.ts` validates and reuses company-scoped managers or creates one inside the enclosing transaction. Dispatch selections do not change the employee manager. Administration uses `administration/reporting-manager-details.tsx` and `saveReportingManager` to edit saved names/emails with version checks; historical dispatch snapshots remain unchanged. Regression: `test:dispatch`.
+
+Asset procurement: the Approved vendor selector is optional for create/edit (including when Administration has no vendors). All procurement, warranty and lifecycle finance fields are optional for new and existing assets; supplied values retain their existing validation. `saveAsset` validates an approved vendor only when supplied.
+
+Asset review: `getAssetManagement` rechecks imported model warnings against the current company model list; `assetWarnings` hides resolved model warnings without changing import history. The asset detail warranty card uses `getWarrantyStatus` in `dashboard/warranty-summary.ts`: under 60 days (including expired) red, 60 days through one calendar year orange, over one year green, missing/invalid neutral. Dates use the Sydney calendar. Regression: `node scripts/asset-review-warranty-smoke.mjs`; isolated API/browser coverage and screenshots: `node scripts/asset-model-warranty-ui-smoke.mjs`.
+
+Serial and barcode casing: manufacturer serial numbers, barcodes and stocktake scan codes are saved uppercase (`saveAsset`, import, `recordStocktakeObservation`, observation edits). Reads and the application export uppercase them too, so older stored values display uppercase without rewriting data; the `uppercase` class handles form inputs. When an asset has a barcode, `saveManagedAsset` uses it as the asset tag on create and edit; otherwise it preserves or generates the existing tag.
+
+Initial asset rollout: `saveAsset` and the asset form permit missing identity, procurement, warranty and hardware details; provided reference IDs/dates/numbers remain validated. Incomplete new records without a barcode use their unique system asset ID as the tag. Edit asset/employee submissions include expectedVersion; tags follow a supplied barcode and otherwise remain preserved, with concurrency protection unchanged. Tighten requirements only on a later explicit change, with no automatic date cutoff.
+
+Asset model dropdown: `modelsForBrand` in `assets/asset-specs.ts` merges all case/whitespace variants of the selected brand plus legacy unbranded models, deduplicated and sorted. Add/edit uses the full company-scoped Administration catalog, without a result limit or asset-type guesses. Regression: `node scripts/asset-model-options-smoke.mjs`.
+
+Asset register Employee column replaces the former Asset Owner column in `assets-page.tsx`. `currentEmployees` uses the full company-scoped allocations data keyed by asset ID, excluding returned allocations, so filtered asset rows still show the current employee. Assets without an active allocation display Unassigned. Stored asset ownership, edit/import fields, exports and assignment history are unchanged. Regression and responsive screenshots: `node scripts/asset-register-employee-smoke.mjs` (fresh disposable database).
+
+Asset Place: `assets/place-policy.mjs` excludes Laptop and Dock from the Instock/Office/Home field. Forms/details hide it, asset reads and mixed exports leave it blank, and type-only reports omit its column. Saved legacy values and audit/import history remain intact; exempt inputs are ignored. Place warnings are suppressed only for those types. Financial views do not use asset Place; geographic Place/site filters are separate.
+
+Asset Bulk Import: `Import` in `assets-page.tsx` reads Excel and CSV by header against `assetImportColumns` in `assets/import-templates.ts` and submits `bulkImport` or `desktopImport` for the legacy desktop register. `columnsForAssetType` supplies instructions for the five Excel downloads in `public/templates`. All five use the same 27 headers, including Place (leave blank for Laptop and Dock) and optional S.NO (ignored on upload). Checks: `node scripts/place-policy-smoke.mjs`, `node scripts/laptop-dock-place-smoke.mjs`, `test:reports`.
+
+### SMTP workflow delivery
+
+Shared SMTP configuration and sending: smtpSettings / sendSmtpEmail in src/lib/microsoft/microsoft-mail.mjs, also used by src/lib/email/mailer.ts and scripts/notification-worker.mjs. WORKFLOW_MAIL_TRANSPORT=smtp opts workflow delivery into SMTP; otherwise existing Graph delivery remains. SMTP_COMPANY_SLUG must match the active organisation slug. SMTP_ONBOARDING_ENABLED / SMTP_OFFBOARDING_ENABLED explicitly control sending for that organisation (override Administration send flags in SMTP mode; mailbox sync is unchanged). Dispatch and handovers use the onboarding sending gate, with SMTP_DISPATCH_FROM and SMTP_HANDOVER_FROM overrides. Other senders: SMTP_ONBOARDING_FROM, SMTP_OFFBOARDING_FROM, falling back to SMTP_FROM. Account invitation/password-reset emails use SMTP_FROM and recipient user addresses. SMTP_AUTH=false allows a trusted relay without credentials. SMTP_REQUIRE_TLS defaults true; false explicitly permits plaintext internal relay delivery only without authentication. No certificate verification bypass. Check: node scripts/smtp-workflow-smoke.mjs (mock transport, in-memory database, no external delivery).
