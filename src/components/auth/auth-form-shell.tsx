@@ -2,6 +2,7 @@
 
 import { FormEvent, ReactNode, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { AnimatePresence, motion } from 'motion/react';
 import { ProductBrand } from '@/components/shared/product-brand';
 
 type AuthFormShellProps = {
@@ -49,15 +50,17 @@ export function AuthFormShell({ brandName, backgroundImage = false, hideHeading 
 
   return (
     <main className={backgroundImage ? "auth-shell login-background" : "auth-shell"}>
-      <section className="auth-panel">
+      <motion.section className="auth-panel" initial={{ opacity: 0, y: 16, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.45 }}>
         <ProductBrand name={brandName} />
         {!hideHeading && <div className="auth-heading"><h1>{title}</h1><p>{subtitle}</p></div>}
-        <form className="auth-form" onSubmit={onSubmit}>
+        <form className="auth-form" method="post" onSubmit={onSubmit}>
           {children}
           <button className="primary" disabled={saving}>{saving ? 'Please wait...' : submitLabel}</button>
         </form>
-        {status && <p className="auth-status">{status}</p>}
-      </section>
+        <AnimatePresence initial={false}>
+          {status && <motion.p key={status} className="auth-status" role="status" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.22 }}>{status}</motion.p>}
+        </AnimatePresence>
+      </motion.section>
     </main>
   );
 }

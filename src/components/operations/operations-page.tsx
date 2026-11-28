@@ -1,14 +1,16 @@
 "use client";
 
 import "./operations-page.css";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { clearInvalidOnInput, validateWholeForm } from "@/components/shared/form-validation";
 import { repairCurrencies } from "@/lib/assets/asset-specs";
 import Link from "next/link";
-import { ArrowLeft, ArrowUpRight, Bell, ClipboardCheck, Download, Handshake, MapPin, Plus, RefreshCw, Search, Wrench } from "lucide-react";
+import { ArrowLeft, ChevronRight, Bell, ClipboardCheck, Download, Handshake, MapPin, Plus, RefreshCw, Search, Wrench } from "lucide-react";
 import { AppMobileNav } from "@/components/navigation/app-mobile-nav";
 import { AppSidebarNav } from "@/components/navigation/app-sidebar-nav";
 import { SidebarProfile } from "@/components/profile/sidebar-profile";
 import { ProductBrand } from "@/components/shared/product-brand";
+import { WorkspaceTopbar } from "@/components/navigation/workspace-topbar";
 import { StocktakePhotoBatch } from "@/components/operations/stocktake-photo-batch";
 import { HandoverList, NewHandoverForm, type HandoverWorkspaceData } from "@/components/operations/handover-workspace";
 import { markQueuedStocktakeError, queueStocktakeItem, queuedStocktakeItems, removeQueuedStocktakeItem, sendQueuedStocktakeItem } from "@/lib/operations/stocktake-offline";
@@ -45,7 +47,7 @@ const titles = {
   notifications: ["Notifications", "Operational alerts for warranty, repair, stocktake, and handover risks."],
 } as const;
 
-export function OperationsPage({ kind, stocktakeId, queueScope, isAdmin, canViewFinancials, canManage }: { kind: OperationKind; stocktakeId?: string; workspaceName: string; queueScope: string; isAdmin: boolean; canViewFinancials: boolean; canManage: boolean }) {
+export function OperationsPage({ kind, stocktakeId, workspaceName, queueScope, isAdmin, canViewFinancials, canManage }: { kind: OperationKind; stocktakeId?: string; workspaceName: string; queueScope: string; isAdmin: boolean; canViewFinancials: boolean; canManage: boolean }) {
   const [data, setData] = useState<Data>(empty);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
@@ -145,9 +147,9 @@ export function OperationsPage({ kind, stocktakeId, queueScope, isAdmin, canView
       <SidebarProfile />
     </aside>
     <section className="operations-main">
+      <WorkspaceTopbar workspaceName={workspaceName} actions={<button type="button" onClick={() => void load()}><RefreshCw size={16} aria-hidden="true" />Refresh</button>} />
       <header className="operations-header">
         <div><span className="eyebrow">{stocktakeDetail ? "Stocktake workspace" : "Operations"}</span><h1>{selectedStocktake?.location || titles[kind][0]}</h1><p>{selectedStocktake ? selectedStocktake.name : titles[kind][1]}</p></div>
-        <button className="icon-button" onClick={() => void load()} aria-label="Refresh"><RefreshCw size={18} /></button>
       </header>
       {stocktakeDetail ? <div className="operations-tools"><Link className="back-link" href="/stocktakes"><ArrowLeft size={17} />All locations</Link></div> : <div className="operations-tools">
         <label className="operations-search"><Search size={17} /><input aria-label={`Search ${kind}`} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={`Search ${kind}…`} /></label>
@@ -173,19 +175,29 @@ export function OperationsPage({ kind, stocktakeId, queueScope, isAdmin, canView
 
 function StocktakeLocations({ rows }: { rows: Data["stocktakes"] }) {
   if (!rows.length) return <Empty icon={MapPin} title="No stocktake locations" body="Create a stocktake to add a location workspace." />;
-  return <div className="stocktake-location-list">{rows.map((row) => <Link key={row.id} href={`/stocktakes/${encodeURIComponent(row.id)}`} target="_blank" rel="noopener noreferrer">
+  return <div className="stocktake-location-list">{rows.map((row) => <Link key={row.id} href={`/stocktakes/${encodeURIComponent(row.id)}`}>
     <MapPin size={20} />
-    <span><strong>{row.location}</strong><small>{row.name}</small></span>
+    <span><strong>{row.name || row.location}</strong><small>{row.location}</small></span>
     <Status value={row.status} />
-    <ArrowUpRight size={18} aria-hidden="true" />
+    <ChevronRight size={18} aria-hidden="true" />
   </Link>)}</div>;
 }
 
 function StocktakeForm({ locations, onSave }: { locations: string[]; onSave: (body: Record<string, unknown>) => Promise<boolean> }) {
-  return <form className="operations-form" onSubmit={(event) => { event.preventDefault(); const form = new FormData(event.currentTarget); void onSave({ name: form.get("name"), location: form.get("location") }); }}>
-    <label><span>Campaign name</span><input name="name" required maxLength={120} placeholder="Canberra office — Q3" /></label>
+  const [problem, setProblem] = useState("");
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const incomplete = validateWholeForm(event.currentTarget);
+    setProblem(incomplete);
+    if (incomplete) return;
+    const form = new FormData(event.currentTarget);
+    void onSave({ name: form.get("name"), location: form.get("location") });
+  }
+  return <form className="operations-form stocktake-form" noValidate onSubmit={submit} onInput={clearInvalidOnInput} onChange={clearInvalidOnInput}>
+    <label><span>Stocktake name</span><input name="name" required maxLength={120} placeholder="Canberra office — Q3" /></label>
     <label><span>Location</span><select name="location" required defaultValue=""><option value="">Select an administrator location</option>{locations.map((location) => <option key={location}>{location}</option>)}</select></label>
-    <button className="primary" disabled={!locations.length}>Create campaign</button>
+    {problem && <p className="public-error wide" role="alert">{problem}</p>}
+    <button className="primary" disabled={!locations.length}>Create stocktake</button>
     {!locations.length && <small className="form-help">Add a location in Administration before creating a stocktake.</small>}
   </form>;
 }
@@ -193,11 +205,21 @@ function StocktakeForm({ locations, onSave }: { locations: string[]; onSave: (bo
 function RepairForm({ assets, onSave }: { assets: Data["assets"]; onSave: (body: Record<string, unknown>) => Promise<boolean> }) {
   const [assetQuery, setAssetQuery] = useState("");
   const [selectedAssetId, setSelectedAssetId] = useState("");
+  const [problem, setProblem] = useState("");
   const matchingAssets = assets.filter((asset) => asset.status !== "Assigned" && `${asset.assetTag} ${asset.assetType} ${asset.brand} ${asset.model} ${asset.barcode} ${asset.serialNumber} ${asset.location}`.toLowerCase().includes(assetQuery.trim().toLowerCase()));
-  return <form className="operations-form repair-form" onSubmit={(event) => { event.preventDefault(); const form = new FormData(event.currentTarget); void onSave({ assetId: form.get("assetId"), title: form.get("title"), issueDescription: form.get("issueDescription") }); }}>
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const incomplete = validateWholeForm(event.currentTarget);
+    setProblem(incomplete);
+    if (incomplete) return;
+    const form = new FormData(event.currentTarget);
+    void onSave({ assetId: form.get("assetId"), title: form.get("title"), issueDescription: form.get("issueDescription") });
+  }
+  return <form className="operations-form repair-form" noValidate onSubmit={submit} onInput={clearInvalidOnInput} onChange={clearInvalidOnInput}>
     <label><span>Find an instock asset</span><input type="search" aria-label="Search repair assets" value={assetQuery} onChange={(event) => { setAssetQuery(event.target.value); setSelectedAssetId(""); }} placeholder="Search tag, type, brand, model or serial" /><select name="assetId" aria-label="Instock asset" required value={matchingAssets.some((asset) => asset.id === selectedAssetId) ? selectedAssetId : ""} onChange={(event) => setSelectedAssetId(event.target.value)}><option value="">{matchingAssets.length ? "Choose an asset" : "No assets match your search"}</option>{matchingAssets.map((asset) => <option key={asset.id} value={asset.id}>{asset.assetTag} · {asset.status === "Available" ? "Instock" : asset.status}</option>)}</select></label>
     <label><span>Issue title</span><input name="title" required maxLength={120} /></label>
     <label className="wide"><span>Description</span><textarea name="issueDescription" required maxLength={2000} /></label>
+    {problem && <p className="public-error wide" role="alert">{problem}</p>}
     <button className="primary">Open repair</button>
   </form>;
 }
@@ -208,7 +230,7 @@ function Stocktakes({ rows, items, observations, stocktakeHistory, deviceHistory
   canManage: boolean; command: (action: string, body: Record<string, unknown>) => Promise<boolean>; onChanged: () => Promise<void>;
   onQueue: () => void; onSync: (stocktakeId: string) => void;
 }) {
-  if (!rows.length) return <Empty icon={ClipboardCheck} title="No stocktakes yet" body="Create a location campaign to establish what is present and what is missing." />;
+  if (!rows.length) return <Empty icon={ClipboardCheck} title="No stocktakes yet" body="Create a stocktake for a location to establish what is present and what is missing." />;
   return <div className="operations-grid">{rows.map((row) => {
     const campaignItems = items.filter((item) => item.stocktakeId === row.id);
     const campaignObservations = observations.filter((item) => item.stocktakeId === row.id);

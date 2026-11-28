@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { microsoftMailboxToken } from '../microsoft/microsoft-mail.mjs';
 import { activeMailboxes } from '../microsoft/mailbox-settings.mjs';
+import { normaliseArrangement, personSynonyms, readLabelledFields, tidyPeople } from '../operations/hr-email.mjs';
 
 export function migrateOffboarding(db) {
   db.exec(`create table if not exists asset_offboardings (
@@ -20,24 +21,41 @@ export function migrateOffboarding(db) {
   if (!db.prepare('pragma table_info(asset_return_locations)').all().some(column=>column.name==='is_draft')) db.exec('alter table asset_return_locations add column is_draft integer not null default 0');
 }
 
-export function parseEndDate(value) {
-  const iso = value.match(/^(\d{4}-\d{2}-\d{2})(?:\b|T)/)?.[1];
+// Numeric dates are read only when day and month cannot be confused (05/12/2026 stays empty for a person to confirm).
+function numericDate(value) {
+  const yearFirst = value.match(/\b(\d{4})[/.](\d{1,2})[/.](\d{1,2})\b/);
+  if (yearFirst) return `${yearFirst[1]}-${yearFirst[2].padStart(2,'0')}-${yearFirst[3].padStart(2,'0')}`;
+  const parts = value.match(/\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b/);
+  if (!parts) return '';
+  const [first, second] = [Number(parts[1]), Number(parts[2])];
+  const [day, month] = first > 12 && second <= 12 ? [first, second] : second > 12 && first <= 12 ? [second, first] : [0, 0];
+  return day ? `${parts[3]}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}` : '';
+}
+
+export function parseEndDate(input) {
+  const value = String(input || '').replace(/\b(\d{1,2})(?:st|nd|rd|th)\b/gi, '$1');
+  const iso = value.match(/(?:^|[^\d])(\d{4}-\d{2}-\d{2})(?:\b|T)/)?.[1];
   const words = value.match(/\b([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})\b/);
   const reversed = value.match(/\b(\d{1,2})[\s-]+([A-Za-z]+)[\s-]+(\d{4})\b/);
-  const match = words || (reversed && [reversed[0], reversed[2], reversed[1], reversed[3]]);
-  const month = match ? ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(match[1].slice(0,3).toLowerCase()) + 1 : 0;
-  const date = iso || (match && month ? `${match[3]}-${String(month).padStart(2,'0')}-${match[2].padStart(2,'0')}` : '');
+  const monthOf = text => ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(text.slice(0,3).toLowerCase()) + 1;
+  const match = words && monthOf(words[1]) ? words : reversed && monthOf(reversed[2]) ? [reversed[0], reversed[2], reversed[1], reversed[3]] : null;
+  const month = match ? monthOf(match[1]) : 0;
+  const date = iso || (match && month ? `${match[3]}-${String(month).padStart(2,'0')}-${match[2].padStart(2,'0')}` : '') || numericDate(value);
   return date && Number.isFinite(Date.parse(`${date}T00:00:00Z`)) && new Date(`${date}T00:00:00Z`).toISOString().slice(0,10) === date ? date : '';
 }
 
+const offboardingSynonyms = {
+  ...personSynonyms,
+  leaver: 'employeeName', 'leaver name': 'employeeName', 'departing employee': 'employeeName',
+  'last working day / end of day': 'endDetails', 'last working day': 'endDetails', 'last working date': 'endDetails', 'last day': 'endDetails',
+  'last day of work': 'endDetails', 'final day': 'endDetails', 'end date': 'endDetails', 'termination date': 'endDetails',
+  'finish date': 'endDetails', 'leaving date': 'endDetails', 'exit date': 'endDetails', 'departure date': 'endDetails', 'separation date': 'endDetails',
+};
+
 export function parseOffboardingEmail(text) {
-  const fields = { name:'employeeName', 'employee name':'employeeName', 'email address':'employeeEmail', 'employee email':'employeeEmail', location:'location', 'reporting manager':'managerName', 'manager name':'managerName', 'manager email':'managerEmail', 'reporting manager email':'managerEmail', 'hr representative':'hrName', 'hr contact name':'hrName', 'hr email':'hrEmail', 'hr contact email':'hrEmail', 'last working day / end of day':'endDetails', 'last working day':'endDetails', 'end date':'endDetails', 'ticket number':'ticketNumber', 'work arrangement':'workArrangement' };
   /** @type {Record<string,string>} */
-  const result = {};
-  for (const line of text.replace(/\*\*/g,'').split(/\r?\n/)) {
-    const match = line.replace(/^\s*[-•]\s*/, '').match(/^\s*([^:]+):\s*(.*?)\s*$/);
-    if (match && fields[match[1].toLowerCase()]) result[fields[match[1].toLowerCase()]] = match[2];
-  }
+  const result = tidyPeople(readLabelledFields(text, offboardingSynonyms), [['employeeName','employeeEmail'],['hrName','hrEmail'],['managerName','managerEmail']]);
+  if (result.workArrangement) result.workArrangement = normaliseArrangement(result.workArrangement);
   result.endDate = parseEndDate(result.endDetails || '');
   return result;
 }

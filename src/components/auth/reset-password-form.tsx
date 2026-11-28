@@ -15,7 +15,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
       confirmPassword: String(formData.get('confirmPassword') || ''),
     })}
   >
-    <label>New Password<input name="newPassword" type="password" autoComplete="new-password" required minLength={12} autoFocus /></label>
-    <label>Confirm New Password<input name="confirmPassword" type="password" autoComplete="new-password" required minLength={12} /></label>
+    <label>New password<input name="newPassword" type="password" autoComplete="new-password" required minLength={12} autoFocus /></label>
+    <label>Confirm new password<input name="confirmPassword" type="password" autoComplete="new-password" required minLength={12} /></label>
   </AuthFormShell>;
 }

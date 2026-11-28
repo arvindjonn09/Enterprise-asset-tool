@@ -6,6 +6,7 @@ import { OrganisationLocations } from "./organisation-locations";
 import "./user-administration.css";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import {
   ArrowLeft,
@@ -29,7 +30,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { AppMobileNav } from "@/components/navigation/app-mobile-nav";
+import { AppShell } from "@/components/navigation/app-shell";
 import { IntegrationAdministration } from "@/components/microsoft/integration-administration";
 
 type User = {
@@ -133,9 +134,13 @@ const referenceGroups: Array<{
 export function UserAdministration({
   organisationName,
   canManageUsers,
+  isAdmin = canManageUsers,
+  canViewFinancials = false,
 }: {
   organisationName: string;
   canManageUsers: boolean;
+  isAdmin?: boolean;
+  canViewFinancials?: boolean;
 }) {
   const [users, setUsers] = useState<User[]>([]);
   const [reportingManagers, setReportingManagers] = useState<
@@ -157,8 +162,12 @@ export function UserAdministration({
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [resettingUserId, setResettingUserId] = useState<string | null>(null);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
+  // ?section=lists|contacts|integrations deep-links from screens that depend on Administration (e.g. the asset form).
+  const requestedSection = useSearchParams().get("section");
   const [activeSection, setActiveSection] = useState<AdminSection>(
-    canManageUsers ? "users" : "lists",
+    requestedSection === "lists" || requestedSection === "contacts" || requestedSection === "integrations"
+      ? requestedSection
+      : canManageUsers ? "users" : "lists",
   );
 
   const load = useCallback(async () => {
@@ -533,7 +542,8 @@ export function UserAdministration({
   )!;
 
   return (
-    <main className="admin-shell">
+    <AppShell isAdmin={isAdmin} canViewFinancials={canViewFinancials} className="admin-page" workspaceName={organisationName}>
+    <div className="admin-shell">
       <header>
         <div>
           <small className="admin-eyebrow">{organisationName} / Administration</small>
@@ -745,7 +755,7 @@ export function UserAdministration({
                 )}
                 <button className="primary">
                   <Plus size={16} />
-                  {activeGroup.type === "vendor" ? "Save Vendor" : `Add ${activeGroup.singular}`}
+                  {activeGroup.type === "vendor" ? "Save vendor" : `Add ${activeGroup.singular}`}
                 </button>
             </form>}
             {activeGroup.type === "location" ? null : activeGroup.type === "vendor" ? (
@@ -806,7 +816,7 @@ export function UserAdministration({
       {activeSection === "contacts" && <section className="manager-admin">
         <header>
           <div>
-            <h2>Vendor Employees</h2>
+            <h2>Vendor employees</h2>
             <p>
               Add the vendor contacts available when creating contractor
               employee records.
@@ -945,7 +955,7 @@ export function UserAdministration({
       {activeSection === "contacts" && <section className="manager-admin">
         <header>
           <div>
-            <h2>Reporting Managers</h2>
+            <h2>Reporting managers</h2>
             <p>
               Maintain 3–4 approved managers per department for lifecycle
               notifications.
@@ -1117,7 +1127,7 @@ export function UserAdministration({
           ))}
         </section>
       )}
-      <AppMobileNav isAdmin />
-    </main>
+    </div>
+    </AppShell>
   );
 }

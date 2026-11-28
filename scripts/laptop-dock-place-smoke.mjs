@@ -96,7 +96,7 @@ try {
   console.log('PASS: Laptop/Dock input ignored, API/warnings masked, legacy values preserved; Desktop/Monitor unchanged; filtered/mixed/full exports verified.');
 
   if (process.env.PLACE_SKIP_BROWSER !== '1') {
-  const browser = await chromium.launch({ channel: 'msedge', headless: true });
+  const browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}) });
   try {
     const context = await browser.newContext(); const separator = cookie.indexOf('='); await context.addCookies([{ name: cookie.slice(0, separator), value: cookie.slice(separator + 1), url: origin }]);
     const page = await context.newPage(); const errors = []; page.on('pageerror', error => errors.push(error.message));
@@ -113,7 +113,7 @@ try {
       await page.setViewportSize({ width, height }); await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
       await page.screenshot({ fullPage: true, path: path.join(evidence, `dock-detail-${theme}-${width}.png`) });
     }
-    await page.goto(origin + '/assets'); await page.getByRole('button', { name: 'Bulk Import', exact: true }).click();
+    await page.goto(origin + '/assets'); await page.getByRole('button', { name: 'Bulk import', exact: true }).click();
     const headers = assetImportColumns.map(column => column.header);
     const dialog = page.getByRole('dialog');
     const input = dialog.locator('input[type=file]');
@@ -146,7 +146,7 @@ try {
     assert.equal(stored.place, '');
     assert.equal(stored.purchaseDate, '2026-03-18');
     assert.equal(stored.notes, 'QA import note');
-    await page.getByRole('button', { name: 'Bulk Import', exact: true }).click();
+    await page.getByRole('button', { name: 'Bulk import', exact: true }).click();
     await dialog.getByRole('button', { name: 'Monitor', exact: true }).click();
     await input.setInputFiles({ name: 'legacy.csv', mimeType: 'text/csv', buffer: Buffer.from(
       `Manufacturer Serial Number,Brand,Model,Location,Status\nQA-LEGACY,${base.brand},${base.model},${base.location},Instock`

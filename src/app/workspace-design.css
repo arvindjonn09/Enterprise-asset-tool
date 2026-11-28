@@ -38,7 +38,7 @@ input, select, textarea { accent-color: var(--accent); }
 button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 button, a { transition: background-color .15s, border-color .15s, color .15s; }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
-.app-shell { grid-template-columns: 240px minmax(0, 1fr); }
+.app-shell { grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
 .app-shell .sidebar { background: var(--sidebar); padding: 24px 12px 16px; gap: 20px; position: sticky; top: 0; height: 100dvh; overflow: auto; }
 .sidebar .brand { padding: 0 8px 20px; border-bottom: 1px solid var(--sidebar-border); }
 .brand-copy strong { font-size: 15px; font-weight: 650; line-height: 1.35; }
@@ -144,3 +144,114 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
   .auth-shell .auth-panel { padding: 24px; }
   .mobile-app-nav { background: var(--surface); }
 }
+
+/* Disabled actions must look disabled; .action-hint states the unmet precondition next to the control. */
+.primary:disabled, .app-shell .primary:disabled, .dialog .primary:disabled { box-shadow: none; filter: grayscale(.7); opacity: .5; }
+.action-hint { color: var(--warning); font-size: 12.5px; line-height: 1.5; margin: 6px 0 0; }
+
+/* Disclosure rows: a chevron instead of the browser's raw triangle. */
+:is(.app-shell, .dialog) details > summary { align-items: center; cursor: pointer; display: flex; gap: 8px; list-style: none; }
+:is(.app-shell, .dialog) details > summary::-webkit-details-marker { display: none; }
+:is(.app-shell, .dialog) details > summary::before { border: solid currentColor; border-width: 0 2px 2px 0; content: ""; flex: none; height: 6px; margin: 0 3px; opacity: .7; transform: rotate(-45deg); transition: transform .2s; width: 6px; }
+:is(.app-shell, .dialog) details[open] > summary::before { transform: rotate(45deg); }
+
+/* Form fields: required marker, helper/setup hints, and native check/radio controls in the app accent. */
+.field-required { color: var(--danger); font-weight: 700; }
+.field-hint { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.field-hint a { color: var(--accent); font-weight: 600; }
+:is(.dialog, .app-shell) label > :is(input[type="checkbox"], input[type="radio"]) { accent-color: var(--accent); margin-inline-end: 8px; }
+
+/* Auth links (e.g. "Forgot your password?") must read as links. */
+.auth-form a, .auth-panel a { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.auth-form a:hover, .auth-panel a:hover { text-decoration-thickness: 2px; }
+
+/* Combobox (shared/combobox.tsx): themed suggestion list replacing native datalists. */
+.combobox { position: relative; }
+.combobox > input { width: 100%; }
+.combobox-list { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 14px 32px -12px rgb(0 0 0 / 45%); left: 0; list-style: none; margin: 4px 0 0; max-height: 260px; overflow-y: auto; padding: 4px; position: absolute; right: 0; top: 100%; z-index: 30; }
+.combobox-list li { border-radius: 6px; color: var(--text); cursor: pointer; display: grid; gap: 2px; font-size: 13px; padding: 8px 10px; }
+.combobox-list li small { color: var(--muted); font-size: 12px; }
+.combobox-list li.active { background: var(--accent-soft); color: var(--text); }
+.combobox-list .combobox-empty { color: var(--muted); cursor: default; }
+.combobox-field { display: grid; gap: 6px; }
+.combobox-field > span { color: var(--muted); font-size: 13px; }
+
+/* ---------------------------------------------------------------------------------------------
+   Layout constants and the shared form grid (see docs/design/consistency-pass.md).
+   --------------------------------------------------------------------------------------------- */
+:root { --sidebar-width: 240px; }
+
+/* One two-column form grid: equal columns, rows aligned to the top, wide fields span both columns. */
+form:is(.repair-form, .dispatch-request-form, .location-form) {
+  align-items: start; column-gap: 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 14px;
+}
+form:is(.repair-form, .dispatch-request-form, .location-form) > :is(.wide, .dispatch-device-picker, .public-error, .form-note, .dialog-actions, .action-hint, small, .settings-check, .admin-actions, label:has(textarea), .field:has(textarea)) { grid-column: 1 / -1; }
+form.dispatch-request-form > .employee-lookup { grid-column: auto; }
+form.location-form > a { grid-column: 1 / -1; justify-self: start; }
+
+/* One action row: the primary action sits at the right end of its form, sized to its label. */
+form:is(.operations-form, .repair-form, .location-form) > button.primary,
+form.dispatch-request-form > .dialog-actions, form.location-form > .admin-actions {
+  grid-column: 1 / -1; justify-self: end;
+}
+form:is(.operations-form, .repair-form, .location-form) > button.primary { justify-content: center; min-width: 168px; width: auto; }
+form.location-form > .admin-actions { display: flex; flex-direction: row-reverse; gap: 10px; }
+form:is(.operations-form, .repair-form, .dispatch-request-form, .location-form) > .action-hint { justify-self: end; text-align: right; }
+
+/* Two-control pickers (search + select, or picker + toggle) take a full row and sit side by side. */
+.dialog form > .field:has(> .assignment-employee-picker) { grid-column: 1 / -1; }
+.dialog .assignment-employee-picker { align-items: start; display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dialog .assignment-employee-picker > small { grid-column: 1 / -1; }
+
+/* Dialog footer stays visible on short screens. */
+.dialog form > .dialog-actions { background: var(--surface); border-top: 1px solid var(--border); bottom: -24px; margin-bottom: -24px; padding: 14px 0 24px; position: sticky; z-index: 2; }
+
+/* Header button groups wrap from the right edge, never leaving a short ragged second row on the left. */
+.app-shell :is(.heading, .module-head) > .actions { justify-content: flex-end; }
+.app-shell :is(.heading, .module-head) > .actions > :is(button, a) { white-space: nowrap; }
+
+/* Wide tables: a persistent thin scrollbar so a cut-off column reads as scrollable. */
+.data-table { scrollbar-color: var(--border) transparent; scrollbar-width: thin; }
+.data-table::-webkit-scrollbar { height: 8px; }
+.data-table::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; }
+
+/* Invalid fields reported by validateWholeForm. */
+[aria-invalid="true"] { border-color: var(--danger) !important; box-shadow: 0 0 0 1px var(--danger); }
+
+@media (max-width: 720px) {
+  form:is(.repair-form, .dispatch-request-form, .location-form), .dialog .assignment-employee-picker { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* WorkspaceTopbar (navigation/workspace-topbar.tsx): the same top bar on every workspace page. */
+.workspace-topbar { align-items: center; border-bottom: 1px solid var(--border); display: grid; gap: 16px; grid-template-columns: auto minmax(0, 1fr) auto; margin-bottom: 22px; min-height: 52px; padding-bottom: 14px; }
+.workspace-name { align-items: center; color: var(--text); display: flex; font-size: 13px; font-weight: 600; gap: 8px; }
+.workspace-topbar-actions { align-items: center; display: flex; gap: 10px; }
+.workspace-topbar-actions > button:not(.theme-toggle) { align-items: center; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; color: var(--text); display: inline-flex; gap: 6px; min-height: 38px; padding: 0 12px; }
+@media (max-width: 720px) { .workspace-name { display: none; } }
+
+/* Sidebar: one scrolling column. The nav list no longer scrolls on its own under a pinned profile card,
+   so on short screens the active item and the last groups stay reachable with a normal scroll. */
+.sidebar .nav-list { flex-shrink: 0; overflow: visible; }
+.sidebar .workspace-card { flex-shrink: 0; }
+
+/* Header actions keep their labels on one line. */
+.onboarding-heading :is(button, a) { white-space: nowrap; }
+
+/* Overview first-run checklist (dashboard/setup-checklist.tsx). */
+.setup-checklist { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; display: grid; gap: 14px; margin: 0 0 20px; padding: 18px 20px; }
+.setup-checklist h2 { font-size: 17px; margin: 0 0 4px; }
+.setup-checklist header p { color: var(--muted); font-size: 13px; margin: 0; }
+.setup-checklist ol { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.setup-checklist li { align-items: center; border: 1px solid var(--border); border-radius: 8px; display: grid; gap: 12px; grid-template-columns: auto minmax(0, 1fr) auto; padding: 10px 12px; }
+.setup-checklist li > svg { color: var(--muted); }
+.setup-checklist li.done > svg { color: var(--success); }
+.setup-checklist li.done strong { color: var(--muted); text-decoration: line-through; }
+.setup-checklist li span { display: grid; gap: 2px; }
+.setup-checklist li small { color: var(--muted); font-size: 12.5px; }
+.setup-checklist li a { border: 1px solid var(--border); border-radius: 8px; color: var(--accent); font-size: 13px; font-weight: 600; padding: 7px 12px; text-decoration: none; white-space: nowrap; }
+.setup-checklist li a:hover { border-color: var(--accent); }
+.visually-hidden { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+.setup-optional { color: var(--muted); font-style: normal; font-weight: 400; }
+
+/* Inline form errors look the same in every module. */
+form > .public-error, .dialog .error { background: var(--danger-soft); border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--border)); border-radius: 8px; color: var(--danger); font-size: 13px; margin: 0; padding: 10px 12px; }

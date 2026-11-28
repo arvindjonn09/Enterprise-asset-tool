@@ -1,5 +1,6 @@
 "use client";
 
+import { Combobox } from "@/components/shared/combobox";
 import "./handover-workspace.css";
 import { FormEvent, useMemo, useState } from "react";
 import { Handshake } from "lucide-react";
@@ -28,6 +29,8 @@ export function NewHandoverForm({ workspace, assets, locations, onSave }: { work
   const [assetQuery, setAssetQuery] = useState("");
   const [selected, setSelected] = useState<Record<string, { temporary: boolean; returnBy: string }>>({});
   const [saving, setSaving] = useState(false);
+  const [delivery, setDelivery] = useState("");
+  const [location, setLocation] = useState("");
   const employees = useMemo(() => workspace?.employees || [], [workspace]);
   const employeeLabel = (row: HandoverWorkspaceData["employees"][number]) => [row.fullName + (row.employeeNumber ? ` (${row.employeeNumber})` : ""), row.email].filter(Boolean).join(" · ");
   const employee = employees.find((row) => employeeLabel(row) === employeeQuery);
@@ -38,6 +41,15 @@ export function NewHandoverForm({ workspace, assets, locations, onSave }: { work
   }, [assets, assetQuery]);
   const chosen = assets.filter((asset) => selected[asset.id]);
   const current = (workspace?.currentDevices || []).filter((row) => row.employeeId === employeeId);
+  const missingDate = chosen.some((asset) => selected[asset.id].temporary && !selected[asset.id].returnBy);
+  const missing = new Intl.ListFormat("en", { type: "conjunction" }).format([
+    !employeeId && "choose an employee from the suggestions",
+    !chosen.length && "select at least one device",
+    missingDate && "add a return date for each temporary device",
+    !delivery && "choose a delivery method",
+    !location && "choose a location",
+  ].filter((item): item is string => Boolean(item)));
+  const deviceLabel = (asset: Asset) => [asset.assetTag, asset.assetType, [asset.brand, asset.model].filter(Boolean).join(" "), asset.location].filter(Boolean).join(" · ");
 
   function toggle(assetId: string, on: boolean) {
     setSelected((rows) => { const next = { ...rows }; if (on) next[assetId] = { temporary: false, returnBy: "" }; else delete next[assetId]; return next; });
@@ -51,14 +63,16 @@ export function NewHandoverForm({ workspace, assets, locations, onSave }: { work
       devices: chosen.map((asset) => ({ assetId: asset.id, expectedReturnAt: selected[asset.id].temporary ? selected[asset.id].returnBy : "" })),
     });
     setSaving(false);
-    if (saved) { setSelected({}); setEmployeeQuery(""); }
+    if (saved) { setSelected({}); setEmployeeQuery(""); setDelivery(""); setLocation(""); }
   }
 
   return <form className="operations-form handover-form" onSubmit={submit}>
     <fieldset className="wide">
       <legend>1. Employee</legend>
-      <label><span>Employee</span><input type="search" list="handover-employees" required autoComplete="off" value={employeeQuery} onChange={(event) => setEmployeeQuery(event.target.value)} placeholder="Type a name, employee ID or email" ref={(input) => input?.setCustomValidity(employeeQuery && !employee ? "Choose an active employee from the suggestions." : "")} /></label>
-      <datalist id="handover-employees">{employees.map((row) => <option key={row.id} value={employeeLabel(row)} />)}</datalist>
+      <div className="combobox-field"><span>Employee</span><Combobox label="Employee" required value={employeeQuery} onChange={setEmployeeQuery} placeholder="Type a name, employee ID or email"
+        options={employees.map((row) => ({ id: row.id, label: employeeLabel(row) }))} emptyText="No active employees match."
+        inputRef={(input) => input?.setCustomValidity(employeeQuery && !employee ? "Choose an active employee from the suggestions." : "")} /></div>
+      {!employee && <div className="handover-employee handover-employee-placeholder"><p className="form-help-text">Choose an employee to see their work email, the reporting manager who will be copied, and their current devices.</p></div>}
       {employee && <div className="handover-employee">
         <p><strong>{employee.fullName}</strong> · {employee.email || "No work email — the confirmation link cannot be sent; record receipt in person."}</p>
         <p>{employee.managerEmail ? `Reporting manager: ${employee.managerName || employee.managerEmail} (${employee.managerEmail}) will be copied.` : "No reporting manager email — the manager will not be copied."}</p>
@@ -71,7 +85,7 @@ export function NewHandoverForm({ workspace, assets, locations, onSave }: { work
       <legend>2. Devices to issue</legend>
       <label><span>Search instock devices</span><input type="search" value={assetQuery} onChange={(event) => setAssetQuery(event.target.value)} placeholder="Asset tag, type, model, serial or location" /></label>
       <div className="handover-device-picker" role="group" aria-label="Instock devices">
-        {available.slice(0, 50).map((asset) => <label key={asset.id} className="handover-check"><input type="checkbox" checked={Boolean(selected[asset.id])} onChange={(event) => toggle(asset.id, event.target.checked)} /><span><strong>{asset.assetTag}</strong> · {asset.assetType}{asset.model ? ` · ${[asset.brand, asset.model].filter(Boolean).join(" ")}` : ""}{asset.location ? ` · ${asset.location}` : ""}</span></label>)}
+        {available.slice(0, 50).map((asset) => <label key={asset.id} className="handover-check"><input type="checkbox" checked={Boolean(selected[asset.id])} onChange={(event) => toggle(asset.id, event.target.checked)} /><span>{deviceLabel(asset)}</span></label>)}
         {!available.length && <p className="form-help-text">No instock devices match.</p>}
         {available.length > 50 && <p className="form-help-text">Showing 50 of {available.length}. Search to narrow the list.</p>}
       </div>
@@ -88,16 +102,18 @@ export function NewHandoverForm({ workspace, assets, locations, onSave }: { work
     <fieldset className="wide">
       <legend>3. Delivery</legend>
       <div className="handover-pair">
-        <div className="handover-radios" role="radiogroup" aria-label="Delivery method">
-          <label className="handover-check"><input type="radio" name="delivery" value="posted" required />Posted / courier</label>
-          <label className="handover-check"><input type="radio" name="delivery" value="in_person" required />In person</label>
-        </div>
-        <label><span>Location</span><select name="location" required defaultValue=""><option value="">Choose a location</option>{locations.map((location) => <option key={location}>{location}</option>)}</select></label>
+        <div className="handover-radio-field"><span id="handover-delivery-label">Delivery method</span>
+        <div className="handover-radios" role="radiogroup" aria-labelledby="handover-delivery-label">
+          <label className="handover-check"><input type="radio" name="delivery" value="posted" required checked={delivery === "posted"} onChange={() => setDelivery("posted")} />Posted / courier</label>
+          <label className="handover-check"><input type="radio" name="delivery" value="in_person" required checked={delivery === "in_person"} onChange={() => setDelivery("in_person")} />In person</label>
+        </div></div>
+        <label><span>Location</span><select name="location" required value={location} onChange={(event) => setLocation(event.target.value)}><option value="">Choose a location</option>{locations.map((location) => <option key={location}>{location}</option>)}</select></label>
       </div>
       <label><span>Notes (optional, shown to the employee)</span><textarea name="notes" maxLength={2000} placeholder="For example: replacement while the laptop is repaired" /></label>
     </fieldset>
     {!locations.length && <small className="form-help">Add a location in Administration before creating a handover.</small>}
-    <button className="primary" disabled={saving || !employeeId || !chosen.length || !locations.length}>{saving ? "Saving…" : "Save and send"}</button>
+    <button className="primary" disabled={saving || Boolean(missing) || !locations.length} aria-describedby={missing ? "handover-save-blocked" : undefined}>{saving ? "Saving…" : "Save and send"}</button>
+    {missing && locations.length > 0 && <p id="handover-save-blocked" className="action-hint">To save and send, {missing}.</p>}
   </form>;
 }
 

@@ -12,6 +12,7 @@ src/components; API means a directory under src/app/api containing route.ts;
 Logic is under src/lib. Shared CSS means src/app/globals.css and
 src/app/brand-design.css. Directory entries mean search there, not read all files.
 Run npm script names below with npm run <name>, using the Node setup in AGENTS.md.
+Local development on Linux/macOS in one step: `npm run dev:local` (scripts/dev-local.sh: Node 24, dependencies, .env.local, LAN/Tailscale HTTPS certificate in tls/dev/, start on port 4310; `scripts/dev-local.sh stop` stops it).
 These are starting checks; the mandatory route gates still apply. Before running
 any write-capable check, follow the first-priority no-fake-data and data-preservation
 rule in AGENTS.md: verify a disposable isolated target; never change real data.
@@ -60,6 +61,10 @@ are root-relative.
 | Sync / email / notification workers | scripts/microsoft-sync.mjs, scripts/notification-worker.mjs, scripts/worker-loop.mjs, src/lib/microsoft, src/lib/email/mailer.ts | test:microsoft, test:offboarding |
 | Navigation / branding | src/components/navigation/app-navigation.ts, src/components/navigation/app-sidebar-nav.tsx, src/components/navigation/app-mobile-nav.tsx, src/components/shared/product-brand.tsx, design/brand-rules.md, src/app/brand-design.css | node scripts/native-navigation-smoke.mjs; visual check |
 | Modal dialogs (focus trap, Escape, focus return) | src/components/shared/accessible-dialog.tsx (`AccessibleDialog`), used by assets/assets-page.tsx and onboarding/onboarding-page.tsx; styles `.backdrop`/`.dialog` in assets/assets-page.css | keyboard check on Add Asset and Onboarding Add request |
+| Motion / micro-interactions | src/app/motion.css (page entrance, tile stagger, dialog/backdrop entrance, press and hover feedback, sidebar active marker), src/components/shared/motion-provider.tsx (`MotionConfig reducedMotion="user"` in src/app/layout.tsx); Framer Motion (`motion/react`) in navigation/app-mobile-nav.tsx (drawer exit) and auth/auth-form-shell.tsx | visual check with and without prefers-reduced-motion |
+| HR intake email parsing | src/lib/operations/hr-email.mjs (shared label reader: text/HTML/tables, synonyms, person+email split), used by parseOnboarding in src/lib/onboarding/onboarding-core.mjs and parseOffboardingEmail in src/lib/offboarding/offboarding-core.mjs; dates via parseEndDate | node scripts/offboarding-smoke.mjs (parser asserts); node scripts/m365-users-smoke.mjs |
+| App frame / top bar | src/components/navigation/app-shell.tsx (`AppShell`), src/components/navigation/workspace-topbar.tsx, src/components/shared/theme-toggle.tsx; rules in docs/design/consistency-pass.md | visual check |
+| Forms: picker, validation, first run | src/components/shared/combobox.tsx (replaces datalist pickers), src/components/shared/form-validation.ts (`validateWholeForm`), src/components/dashboard/setup-checklist.tsx (Overview "Get set up") | node scripts/offboarding-smoke.mjs; visual check |
 | PWA / releases | src/components/pwa, public/sw.js, src/lib/releases/app-release.ts, src/app/api/app-release/windows/route.ts, src/app/api/app-release/android/route.ts | test:offline; node scripts/app-update-smoke.mjs |
 | Windows client | windows-installer/package.json, windows-installer | desktop:test |
 | Docker / production | Dockerfile, Dockerfile.tls, docker-compose.yml (existing deployment), docker-compose.fresh.yml, deploy, PRODUCTION.txt, scripts/install-docker.ps1, scripts/install-docker.sh, scripts/setup-production.mjs | test:production; fresh installs use the portable Compose file and prompt for organisation, administrator email and local port; FULL route for changes |

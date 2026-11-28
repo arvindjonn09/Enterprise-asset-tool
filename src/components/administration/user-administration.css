@@ -654,3 +654,11 @@
 .location-form textarea { min-height: 85px; background: var(--surface-soft); color: var(--text); border: 1px solid var(--border); border-radius: 9px; padding: 11px; width: 100%; resize: vertical; }
 .location-form > small { color: var(--muted); }
 .location-form .settings-check input { width: 18px; min-height: 0; }
+/* Administration now renders inside AppShell: the content column supplies the page padding. */
+.content-area > .admin-shell { padding: 0; }
+/* Contacts & couriers: controls never exceed their column (a long option no longer widens the page on phones). */
+.manager-admin :is(header, form, label, article) { min-width: 0; }
+.manager-admin :is(input, select, textarea) { box-sizing: border-box; max-width: 100%; min-width: 0; width: 100%; }
+.manager-admin header { flex-wrap: wrap; }
+.manager-admin header :is(strong, span, small), .manager-admin code { overflow-wrap: anywhere; word-break: break-word; }
+@media (max-width: 720px) { .manager-admin { grid-template-columns: minmax(0, 1fr); } }

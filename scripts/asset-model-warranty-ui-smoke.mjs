@@ -45,7 +45,7 @@ try {
   assert.deepEqual(asset(),original,'Saved warnings and import history remain intact');
   console.log('PASS: API unregistered, other-company, wrong-brand, case-insensitive resolved model and preserved history.');
   const {chromium}=await import('playwright');
-  const browser=await chromium.launch({channel:'msedge',headless:true});
+  const browser=await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}) });
   const evidence=path.resolve('.agent-evidence/screenshots/model-warning-warranty');await fs.mkdir(evidence,{recursive:true});
   try {
     const browserContext=await browser.newContext();const separator=cookie.indexOf('=');await browserContext.addCookies([{name:cookie.slice(0,separator),value:cookie.slice(separator+1),url:origin}]);

@@ -23,7 +23,6 @@
 .offboarding-dialog .return-device { display: grid; gap: 16px; min-width: 0; margin: 18px 0; padding: 20px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-soft); }
 .return-device legend { max-width: 100%; padding: 0 8px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .return-device p { margin: 0; }
-.offboarding-dialog .email-source { padding: 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-soft); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; line-height: 1.7; }
 @media (max-width: 700px) {
   .offboarding .offboarding-row { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 18px; }
   .return-settings { padding: 0 16px; }

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { activeMailboxes } from '../microsoft/mailbox-settings.mjs';
 import { parseEndDate, syncMicrosoftMailbox } from '../offboarding/offboarding-core.mjs';
+import { normaliseArrangement, normaliseLaptop, personSynonyms, readLabelledFields, tidyPeople } from '../operations/hr-email.mjs';
 
 export function migrateOnboarding(db) {
   db.exec(`
@@ -22,16 +23,27 @@ export function migrateOnboarding(db) {
 }
 
 export const onboardingFields = {ticketNumber:'ticket_number',employeeName:'employee_name',employeeEmail:'employee_email',hrName:'hr_name',hrEmail:'hr_email',managerName:'manager_name',managerEmail:'manager_email',joiningDate:'joining_date',laptopType:'laptop_type',workArrangement:'work_arrangement',location:'location'};
+const onboardingSynonyms = {
+  ...personSynonyms,
+  'new starter': 'employeeName', 'new starter name': 'employeeName', 'new hire': 'employeeName', 'new hire name': 'employeeName', 'starter name': 'employeeName',
+  'joining date': 'joiningDate', 'start date': 'joiningDate', 'starting date': 'joiningDate', 'commencement date': 'joiningDate',
+  'date of joining': 'joiningDate', 'first day': 'joiningDate', 'first day of work': 'joiningDate', 'employment start date': 'joiningDate',
+  'laptop type': 'laptopType', laptop: 'laptopType', 'laptop requirement': 'laptopType', device: 'laptopType', 'device type': 'laptopType',
+  equipment: 'laptopType', hardware: 'laptopType',
+};
 export function parseOnboarding(text) {
-  const labels={'ticket number':'ticketNumber',name:'employeeName','employee name':'employeeName','email address':'employeeEmail','employee email':'employeeEmail','hr representative':'hrName','hr contact name':'hrName','hr email':'hrEmail','hr contact email':'hrEmail','reporting manager':'managerName','manager name':'managerName','manager email':'managerEmail','joining date':'joiningDate','start date':'joiningDate','laptop type':'laptopType','work arrangement':'workArrangement',location:'location'};
   /** @type {Record<string,string>} */
-  const data={};
-  for(const line of text.replace(/\*\*/g,'').split(/\r?\n/)) {const match=line.replace(/^\s*[-•]\s*/,'').match(/^\s*([^:]+):\s*(.*?)\s*$/);if(match&&labels[match[1].toLowerCase()])data[labels[match[1].toLowerCase()]]=match[2];}
+  const data=tidyPeople(readLabelledFields(text,onboardingSynonyms),[['employeeName','employeeEmail'],['hrName','hrEmail'],['managerName','managerEmail']]);
   if(data.joiningDate)data.joiningDate=parseEndDate(data.joiningDate);
+  if(!data.joiningDate)delete data.joiningDate;
+  if(data.workArrangement)data.workArrangement=normaliseArrangement(data.workArrangement);
+  if(data.laptopType)data.laptopType=normaliseLaptop(data.laptopType);
   return data;
 }
 
-export function saveOnboardingRecord(db,companyId,input) {
+// options.requireEmployeeName: manual intake must not create a request without a person; mailbox imports may.
+// options.locations: configured location names; a value matching one case-insensitively takes its configured spelling.
+export function saveOnboardingRecord(db,companyId,input,options={}) {
   migrateOnboarding(db);
   return db.transaction(()=>{
     const text=typeof input.sourceText==='string'?input.sourceText:'';
@@ -46,6 +58,9 @@ export function saveOnboardingRecord(db,companyId,input) {
     if(old?.status==='completed'||old?.status==='transferred')throw new Error('This onboarding is already closed.');
     if(old&&candidates[0]&&old.id!==candidates[0].id)throw new Error('The employee already has another onboarding request.');
     const values=Object.fromEntries(Object.entries(onboardingFields).map(([key,column])=>[key,supplied[key]||old?.[column]||'']));
+    const knownLocation=(options.locations||[]).find(location=>location.toLowerCase()===String(values.location).toLowerCase());
+    if(knownLocation)values.location=knownLocation;
+    if(!old&&options.requireEmployeeName&&!values.employeeName)throw new Error('Add the employee name, or paste an HR email that includes it, before saving.');
     values.ticketNumber ||= `ONB-${randomUUID().slice(0,13).toUpperCase()}`;
     for(const key of ['employeeEmail','hrEmail','managerEmail'])if(values[key]&&!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(values[key]))throw new Error('Enter valid employee, HR and manager email addresses.');
     if(values.joiningDate&&parseEndDate(values.joiningDate)!==values.joiningDate)throw new Error('Enter a valid joining date.');

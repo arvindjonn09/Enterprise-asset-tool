@@ -16,6 +16,7 @@
     "desktop:build": "npm --prefix windows-installer run build",
     "desktop:test": "npm --prefix windows-installer test && npm --prefix windows-installer run test:smoke",
     "dev": "next dev",
+    "dev:local": "bash scripts/dev-local.sh",
     "build": "next build",
     "start": "node scripts/apply-pending-restore.mjs && next start",
     "lint": "eslint .",

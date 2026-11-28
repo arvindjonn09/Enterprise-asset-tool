@@ -20,6 +20,8 @@ const nextConfig: NextConfig = {
       './node_modules/zlibjs/**/*',
     ],
   },
+  // Dev server only: extra hostnames (comma-separated, no scheme/port) allowed to load dev assets, e.g. a LAN IP.
+  allowedDevOrigins: (process.env.ASSETS_DEV_ORIGINS || '').split(',').map(value => value.trim()).filter(Boolean),
   poweredByHeader: false,
   async headers() {
     return [

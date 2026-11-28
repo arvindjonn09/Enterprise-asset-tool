@@ -105,7 +105,7 @@ function LocationForm({ onSubmit, geography, details, hierarchy, onRemove }: {
     <label className="settings-check"><input name="isDraft" type="checkbox" defaultChecked={!details?.address || !details.link || !!details.isDraft} />Draft address</label>
     {details?.link && <a href={details.link} target="_blank" rel="noreferrer">Open location link</a>}
     {editing ? <div className="admin-actions"><button className="primary">Save location</button><button type="button" onClick={onRemove}>Remove location</button></div>
-      : <button className="primary"><Plus size={16} />Add Location</button>}
+      : <button className="primary"><Plus size={16} />Add location</button>}
     {!editing && <datalist id="location-countries">
       {[...new Set([...locationCountries, ...hierarchy.map(site => site.country).filter(Boolean)])].sort(compareLocationNames)
         .map(value => <option key={value} value={value} />)}

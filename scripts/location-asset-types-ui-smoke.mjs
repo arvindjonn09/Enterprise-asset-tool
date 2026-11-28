@@ -68,7 +68,7 @@ try {
   assert.equal(total(await workbook('type=assets&region=EMEA&country=Australia'), 'Total assets'), 0);
   console.log('PASS: company-scoped real asset types, all/filtered/scoped Excel totals and headers, invalid types400, Users unchanged.');
 
-  const browser = await chromium.launch({ channel: 'msedge', headless: true });
+  const browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}) });
   try {
     const context = await browser.newContext(); const separator = cookie.indexOf('='); await context.addCookies([{ name: cookie.slice(0, separator), value: cookie.slice(separator + 1), url: origin }]);
     const page = await context.newPage(); const errors = []; page.on('pageerror', error => errors.push(error.message));

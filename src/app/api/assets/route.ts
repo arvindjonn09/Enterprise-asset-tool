@@ -515,7 +515,18 @@ async function save(request: Request, status: number) {
       case "decommission":
         result = decommissionAsset(body, permission.user);
         break;
-      case "saveAsset":
+      case "saveAsset": {
+        // Manual creates must identify the device. Imports and photo intake call saveManagedAsset directly with their own rules.
+        if (!String(body.id || "").trim()) {
+          const has = (value: unknown) => typeof value === "string" && value.trim() !== "";
+          const missing = [
+            !has(body.assetType || body.type) && "the asset type",
+            !has(body.location) && "the location",
+            !has(body.serialNumber) && !has(body.barcode) && "a manufacturer serial number or barcode",
+          ].filter((item): item is string => Boolean(item));
+          if (missing.length)
+            return NextResponse.json({ error: `Add ${new Intl.ListFormat("en", { type: "conjunction" }).format(missing)} before saving.` }, { status: 400 });
+        }
         result = saveManagedAsset(
           {
             ...body,
@@ -526,6 +537,7 @@ async function save(request: Request, status: number) {
           permission.user,
         );
         break;
+      }
       default:
         return NextResponse.json(
           { error: "Unsupported action." },
