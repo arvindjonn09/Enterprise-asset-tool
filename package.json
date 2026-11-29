@@ -20,7 +20,7 @@
     "build": "next build",
     "start": "node scripts/apply-pending-restore.mjs && next start",
     "lint": "eslint .",
-    "test": "npm run test:camera-quality && npm run test:device-label && npm run test:offline && npm run test:backup && npm run test:security && npm run test:authorization && npm run test:password-reset && npm run test:lifecycle && npm run test:dispatch && npm run test:operations && npm run test:reports && npm run test:financial && npm run test:microsoft && npm run test:m365-users && npm run test:offboarding && npm run test:it-finance",
+    "test": "npm run test:camera-quality && npm run test:device-label && npm run test:offline && npm run test:backup && npm run test:security && npm run test:authorization && npm run test:password-reset && npm run test:lifecycle && npm run test:dispatch && npm run test:operations && npm run test:reports && npm run test:financial && npm run test:microsoft && npm run test:m365-users && npm run test:offboarding && npm run test:it-finance && npm run test:instance-admin && npm run test:backup-encryption",
     "backup": "node scripts/backup.mjs",
     "restore": "node scripts/restore.mjs",
     "notifications:run": "node scripts/notification-worker.mjs",
@@ -44,7 +44,9 @@
     "test:camera-quality": "node scripts/camera-quality-smoke.mjs",
     "test:device-label": "node scripts/device-label-smoke.mjs",
     "test:m365-users": "node scripts/m365-users-smoke.mjs",
-    "test:home-ui": "node scripts/home-ui-smoke.mjs"
+    "test:home-ui": "node scripts/home-ui-smoke.mjs",
+    "test:instance-admin": "node scripts/instance-admin-smoke.mjs",
+    "test:backup-encryption": "node scripts/backup-encryption-smoke.mjs"
   },
   "dependencies": {
     "@azure/msal-node": "^6.0.0",
