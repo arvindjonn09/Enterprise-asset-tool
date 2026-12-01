@@ -16,6 +16,9 @@ const cases = [
   ['Atlanta, Georgia 30303', 'N-America', 'United States', 'Georgia', 'Atlanta'],
   ['Tbilisi, Georgia 0105', 'EMEA', 'Georgia', '', 'Tbilisi'],
   ['Singapore 238801', 'APAC', 'Singapore', '', 'Singapore'],
+  ['100 Queen Street, Auckland 1010, New Zealand', 'APAC', 'New Zealand', 'Auckland', 'Auckland'],
+  ['1 Martin Place, Sydney NSW 2000, Australia\n', 'APAC', 'Australia', 'New South Wales', 'Sydney'],
+  ['12 Mort Street, Fyshwick ACT 2609', 'APAC', 'Australia', 'Australian Capital Territory', 'Fyshwick'],
 ];
 for (const [address, region, country, area, place] of cases) {
   assert.deepEqual(geographyFromAddress(address), { region, country, area, place }, address);

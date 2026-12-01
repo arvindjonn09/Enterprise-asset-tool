@@ -1,32 +1,34 @@
-/* Igt Asset Management offline shell and stocktake outbox. */
-const CACHE = "assethalo-v3";
-const STATIC = ["/offline.html", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
+/* Public app files only. Stocktake uploads have their own IndexedDB queue. */
+const CACHE = "asset-management-static-v4";
+const OFFLINE_PAGE = "/offline.html";
+const OFFLINE_FILES = [OFFLINE_PAGE, "/offline.css"];
+const PUBLIC_FILES = new Set([...OFFLINE_FILES, "/igt-logo.png", "/Back%20ground.jpg", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"]);
+
+async function publicAsset(url) {
+  const request = new Request(url, { credentials: "omit" });
+  const cache = await caches.open(CACHE).catch(() => null);
+  const cached = await cache?.match(request).catch(() => undefined);
+  if (cached) return cached;
+  const response = await fetch(request);
+  if (response.ok && !response.redirected && cache) {
+    await cache.put(request, response.clone()).catch(() => undefined);
+  }
+  return response;
+}
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(STATIC)).then(() => self.skipWaiting()));
+  // Retire the old worker even if an offline shell file is temporarily unavailable.
+  event.waitUntil(Promise.allSettled(OFFLINE_FILES.map(file => publicAsset(new URL(file, self.location.origin))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(Promise.all([
-    caches.keys().then((names) => Promise.all(names.filter((name) => (name.startsWith("asset-management-") || name.startsWith("assethalo-")) && name !== CACHE).map((name) => caches.delete(name)))),
-    self.clients.claim(),
-  ]));
+  event.waitUntil((async () => {
+    const names = await caches.keys();
+    await Promise.all(names.filter(name => name !== CACHE && (name.startsWith("asset-management-") || name.startsWith("assethalo-"))).map(name => caches.delete(name)));
+    await self.clients.claim();
+  })());
 });
-
-function cacheable(request, response) {
-  return response.ok && !response.redirected && request.url.startsWith(self.location.origin);
-}
-
-async function networkFirst(request, fallback) {
-  const cache = await caches.open(CACHE);
-  try {
-    const response = await fetch(request);
-    if (cacheable(request, response)) await cache.put(request, response.clone());
-    return response;
-  } catch {
-    return (await cache.match(request)) || (fallback ? await cache.match(fallback) : undefined) || Response.error();
-  }
-}
 
 self.addEventListener("fetch", (event) => {
   const request = event.request;
@@ -34,30 +36,17 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icon")) {
-    event.respondWith(caches.match(request).then((cached) => cached || fetch(request).then(async (response) => {
-      if (cacheable(request, response)) await (await caches.open(CACHE)).put(request, response.clone());
-      return response;
-    })));
+  if (!url.search && (PUBLIC_FILES.has(url.pathname) || url.pathname.startsWith("/_next/static/"))) {
+    event.respondWith(publicAsset(url));
     return;
   }
-
   if (request.mode === "navigate") {
-    event.respondWith(networkFirst(request, "/offline.html"));
-    return;
-  }
-
-  if (url.pathname === "/api/operations" || url.pathname === "/api/stocktake-photos") {
-    event.respondWith(networkFirst(request));
-  }
-});
-
-self.addEventListener("message", (event) => {
-  if (event.data?.type === "CACHE_URLS") {
-    event.waitUntil(Promise.all((event.data.urls || []).map(async (url) => {
-      const request = new Request(new URL(url, self.location.origin), { credentials: "same-origin" });
-      const response = await fetch(request);
-      if (cacheable(request, response)) await (await caches.open(CACHE)).put(request, response);
-    })).catch(() => undefined));
+    event.respondWith(fetch(request).catch(async () => {
+      const cache = await caches.open(CACHE).catch(() => null);
+      return (await cache?.match(OFFLINE_PAGE).catch(() => undefined)) || new Response(
+        "You’re offline. Reconnect and reopen Stocktakes to sync captures saved on this device.",
+        { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } },
+      );
+    }));
   }
 });

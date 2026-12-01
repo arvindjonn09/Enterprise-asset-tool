@@ -78,7 +78,8 @@ try {
       const page=await context.newPage();
       const errors=[];page.on('pageerror',error=>errors.push(error.message));
       await page.goto(origin+'/assets');
-      await page.getByRole('columnheader',{name:'Asset Owner',exact:true}).waitFor();
+      await page.getByRole('columnheader',{name:'Employee',exact:true}).waitFor();
+      assert.equal(await page.getByRole('columnheader',{name:'Place',exact:true}).count(),0);
       await page.screenshot({path:path.join(path.dirname(sourcePath),'assets-desktop.png'),fullPage:true});
       await page.getByRole('button',{name:'Bulk Import',exact:true}).click();
       await page.getByRole('button',{name:'Desktop',exact:true}).click();
@@ -101,7 +102,8 @@ try {
       await page.getByText('GCA Mangalore',{exact:true}).waitFor();
       await page.screenshot({path:path.join(path.dirname(sourcePath),'asset-owners.png'),fullPage:true});
       await page.setViewportSize({width:390,height:844});await page.goto(origin+'/assets');
-      await page.getByRole('columnheader',{name:'Place',exact:true}).waitFor();
+      await page.getByRole('columnheader',{name:'Employee',exact:true}).waitFor();
+      assert.equal(await page.getByRole('columnheader',{name:'Place',exact:true}).count(),0);
       await page.screenshot({path:path.join(path.dirname(sourcePath),'assets-mobile.png')});
       assert.deepEqual(errors,[],'Browser must not have runtime errors');
     } finally {await browser.close();}

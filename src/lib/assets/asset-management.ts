@@ -22,7 +22,11 @@ import { migrateRepairCurrency, repairCurrencySql } from "@/core/database/migrat
 import { schemaV11IsCompatible } from "../database/schema-v11-compatibility";
 import { migrateDesktopSchema } from "./desktop-schema";
 import { migrateHandoverRequests } from "@/core/database/migrations/handover-requests";
-import { assetUsesPlace, assetWarnings, fixedAssetTag, mapDesktopRegister, parseDisks, storageLabel, validateDisks, yearsOld, type AssetWarning, type StorageDisk } from "./desktop-register";
+import { assetImportCatalog, validateAssetImportChoices } from "./asset-import-catalog";
+import { checkAssetImportAssignment, findAssetForImport, findEmployeeForAssetImport, isAssetImportInStock } from "./asset-import-assignment";
+import { planAssetImportUpdate } from "./asset-import-update";
+import { importAssetTypes } from "./import-templates";
+import { assetUsesPlace, assetWarnings, fixedAssetTag, mapDesktopRegister, parseDisks, registeredAssetModelCheck, storageLabel, validateDisks, yearsOld, type AssetWarning, type StorageDisk } from "./desktop-register";
 
 type SessionUser = NonNullable<ReturnType<typeof getSessionUser>>;
 type ManagedAssetRow = Record<string,string> & {
@@ -955,9 +959,9 @@ export function getAssetManagement(actor: SessionUser) {
   `,
     )
     .all(companyId) as Array<ManagedAssetRow>;
-  const registeredModels = new Set((database.prepare(
-    "select lower(trim(name)) as model, lower(trim(coalesce(parent_name, ''))) as brand from company_reference_items where company_id=? and type='model'",
-  ).all(companyId) as Array<{ model: string; brand: string }>).map(item => JSON.stringify([item.brand, item.model])));
+  const isModelRegistered = registeredAssetModelCheck(database.prepare(
+    "select name as model, coalesce(parent_name, '') as brand from company_reference_items where company_id=? and type='model'",
+  ).all(companyId) as Array<{ model: string; brand: string }>);
   const enrichedAssets = loadedAssets.map(({ storageDisksJson, storageKnownValue, reviewWarningsJson, ...asset }) => {
     const legacy = parseDisks(asset.ssd);
     const storageDisks = storageDisksJson ? JSON.parse(storageDisksJson) as StorageDisk[] : legacy.disks;
@@ -967,8 +971,7 @@ export function getAssetManagement(actor: SessionUser) {
     const reviewWarnings = (JSON.parse(reviewWarningsJson) as AssetWarning[]).filter(w=>w.field !== "location" || !confirmedLocation);
     if (!confirmedLocation && !reviewWarnings.some(w=>w.field === "location")) reviewWarnings.push({field:"location",message:"Location address and map link are awaiting confirmation."});
     const enriched = { ...asset, place: assetUsesPlace(asset.assetType) ? asset.place : "", storageDisks, storageKnown, reviewWarnings: reviewWarnings.filter(w => (w.field !== "assignment" || asset.status === "Reserved") && (w.field !== "place" || assetUsesPlace(asset.assetType))), yearsOld: yearsOld(asset.warrantyStartDate) };
-    const modelRegistered = [asset.brand.trim().toLowerCase(), ""].some(brand => registeredModels.has(JSON.stringify([brand, asset.model.trim().toLowerCase()])));
-    return { ...enriched, warnings: assetWarnings(enriched, modelRegistered) };
+    return { ...enriched, warnings: assetWarnings(enriched, isModelRegistered(asset.brand, asset.model)) };
   });
   const canViewFinancials = roleHasPermission(actor.role, "view_asset_financials");
   const assets = canViewFinancials ? enrichedAssets : enrichedAssets.map((asset) => ({
@@ -1182,6 +1185,8 @@ export function getAssetManagement(actor: SessionUser) {
     ["Processor", ["processor"]],
     ["RAM", ["ram"]],
     ["Storage", ["ssd"]],
+    ["Storage disks", ["storage_disks"]],
+    ["Storage known", ["storage_known"]],
     ["Status", ["status"]],
     ["Condition", ["condition", "health"]],
     ["Location", ["location"]],
@@ -2056,6 +2061,7 @@ type ImportResult = {
   message: string;
   warnings?: AssetWarning[];
   changes?: Array<{ field: string; before: string; after: string }>;
+  assetRevision?: string;
 };
 
 class ImportRollback extends Error {
@@ -2152,7 +2158,8 @@ function hrEmploymentType(value: string) {
 
 export function bulkImport(input: Record<string, unknown>, actor: SessionUser) {
   migrateAssetManagementSchema();
-  if (!assetPermissions(actor).canManageRecords)
+  const permissions = assetPermissions(actor);
+  if (!permissions.canManageRecords)
     throw new AssetManagementError("You do not have permission to import records.");
   const kind =
     input.kind === "employees"
@@ -2161,9 +2168,12 @@ export function bulkImport(input: Record<string, unknown>, actor: SessionUser) {
         ? "assets"
         : "";
   const rows = Array.isArray(input.rows) ? input.rows : [];
+  if (kind === "assets" && input.mode !== undefined && input.mode !== "create" && input.mode !== "update")
+    throw new AssetManagementError("Choose a valid asset import mode.");
+  const updateAssets = kind === "assets" && input.mode === "update";
   const selectedType = clean(input.assetType);
-  if (kind === "assets" && selectedType && !["Desktop", "Laptop", "Monitor", "Keyboard", "Dock"].includes(selectedType))
-    throw new AssetManagementError("Choose Desktop, Laptop, Monitor, Keyboard or Dock.");
+  if (kind === "assets" && selectedType && !importAssetTypes.some(type => type === selectedType))
+    throw new AssetManagementError("Choose an Asset Type from the import list.");
   if (!kind) throw new AssetManagementError("Choose employees or assets to import.");
   if (!rows.length) throw new AssetManagementError("The spreadsheet has no data rows.");
   const rowLimit = kind === "employees" ? 2000 : 1000;
@@ -2175,8 +2185,11 @@ export function bulkImport(input: Record<string, unknown>, actor: SessionUser) {
   // Employee files are the HR export (employeeImportColumns in assets-page.tsx); Email identifies each person.
   let notInFile: Array<{ name: string; email: string; location: string }> = [];
   const run = database.transaction(() => {
+    const catalog = kind === "assets" && !updateAssets ? assetImportCatalog(database, companyId) : null;
     const results: ImportResult[] = [];
     const seen = new Set<string>();
+    const assignmentKeys = new Set<string>();
+    const importedAssetIds = new Set<string>();
     const supervisors: Array<{ id: string; name: string; result: number; currentId: string; currentName: string }> = [];
     const fileLocations = new Set<string>();
 
@@ -2190,6 +2203,7 @@ export function bulkImport(input: Record<string, unknown>, actor: SessionUser) {
       const rowNumber = Number(row.__row) > 1 ? Number(row.__row) : index + 2;
       delete row.__row;
       const employeeEmail = kind === "employees" ? clean(row.email).toLowerCase() : "";
+      const assignmentEmail = kind === "assets" ? clean(row.employeeEmail) : "";
       const employeeId = employeeEmail;
       const serialNumber = clean(row.serialNumber).toUpperCase();
       const barcode = clean(row.barcode).toUpperCase();
@@ -2203,15 +2217,18 @@ export function bulkImport(input: Record<string, unknown>, actor: SessionUser) {
               barcode && `barcode:${barcode.toLowerCase()}`,
             ].filter(Boolean) as string[]);
       if (keys.some((key) => seen.has(key))) {
+        const duplicateAssignment = Boolean(assignmentEmail) || keys.some(key => assignmentKeys.has(key));
         results.push({
           row: rowNumber,
           identifier: identifier || "—",
-          action: "Skipped",
-          message: "Duplicate of an earlier spreadsheet row.",
+          action: updateAssets || duplicateAssignment ? "Error" : "Skipped",
+          message: updateAssets ? "Keep one update row per device. This serial number or barcode already appears in the spreadsheet."
+            : duplicateAssignment ? "Keep one assignment row per device. This serial number or barcode already appears in the spreadsheet." : "Duplicate of an earlier spreadsheet row.",
         });
         return;
       }
       keys.forEach((key) => seen.add(key));
+      if (assignmentEmail) keys.forEach(key => assignmentKeys.add(key));
 
       try {
         if (kind === "employees") {
@@ -2300,64 +2317,97 @@ export function bulkImport(input: Record<string, unknown>, actor: SessionUser) {
           });
         } else {
           if (clean(row.id))
-            throw new AssetManagementError("Asset imports cannot specify an asset ID; imports only create new assets.");
+            throw new AssetManagementError("Asset imports cannot specify an asset ID. Identify the device by serial number or barcode.");
           if (selectedType && clean(row.assetType) && clean(row.assetType).toLowerCase() !== selectedType.toLowerCase())
             throw new AssetManagementError(`This row is not a ${selectedType}. Choose the matching device type.`);
           if (selectedType) row.assetType = selectedType;
-          for (const key of ["purchaseDate", "warrantyStartDate", "warrantyEndDate"]) {
-            if (/^(na|n\/a)$/i.test(clean(row[key]))) row[key] = "";
-          }
-          if (!clean(row.assetType)) throw new AssetManagementError("Asset type is required.");
           if (!serialNumber && !barcode)
             throw new AssetManagementError(
               "Manufacturer serial number or barcode is required.",
             );
-          const bySerial = serialNumber
-            ? (database
-                .prepare(
-                  "select id from assets where company_id = ? and serial_number = ? collate nocase",
-                )
-                .get(companyId, serialNumber) as { id: string } | undefined)
-            : undefined;
-          const byBarcode = barcode
-            ? (database
-                .prepare(
-                  "select id from assets where company_id = ? and barcode = ? collate nocase",
-                )
-                .get(companyId, barcode) as { id: string } | undefined)
-            : undefined;
+          if (row.employeeEmail != null && typeof row.employeeEmail !== "string")
+            throw new AssetManagementError("Enter a valid Employee Email.");
+          const email = assignmentEmail;
+          if (email && !updateAssets && !permissions.canAllocate)
+            throw new AssetManagementError("You do not have permission to assign assets. Clear Employee Email or ask an authorised user to import this row.");
+          const recipient = email && !updateAssets ? findEmployeeForAssetImport(database, companyId, email) : null;
+          if (recipient?.error) throw new AssetManagementError(recipient.error);
+          const employee = recipient?.employee;
+          const { bySerial, byBarcode, ambiguous } = findAssetForImport(database, companyId, serialNumber, barcode);
+          if (ambiguous) throw new AssetManagementError("This serial number or barcode matches multiple assets. Correct the duplicate identifiers in Assets before importing.");
           if (bySerial && byBarcode && bySerial.id !== byBarcode.id)
             throw new AssetManagementError(
               "Serial number and barcode belong to different existing assets.",
             );
           const existing = bySerial || byBarcode;
-          if (existing) throw new AssetManagementError("This serial or barcode already exists. Edit the asset explicitly; imports do not overwrite existing records.");
+          if (updateAssets) {
+            if (!existing) throw new AssetManagementError("This serial number or barcode was not found in Assets.");
+            if ((serialNumber && !bySerial) || (barcode && !byBarcode))
+              throw new AssetManagementError("The serial number and barcode must both match the same existing asset when both are supplied.");
+            if (importedAssetIds.has(existing.id)) throw new AssetManagementError("Keep one update row per device. This device already appears in the spreadsheet.");
+            importedAssetIds.add(existing.id);
+            if (clean(row.assetType) && clean(row.assetType).toLowerCase() !== existing.assetType.toLowerCase())
+              throw new AssetManagementError(`This device is registered as ${existing.assetType}. Choose the matching Asset Type.`);
+            const plan = planAssetImportUpdate(database, companyId, existing.id, row);
+            if (plan.error !== undefined) throw new AssetManagementError(plan.error);
+            if (!dryRun && (plan.changes.length || row.__assetRevision) && row.__assetRevision !== plan.revision)
+              throw new AssetManagementError("This device changed after preview. Upload the spreadsheet again to review the latest details.");
+            if (!dryRun && plan.changes.length) {
+              if (!plan.apply(actor.id)) throw new AssetManagementError("This device changed after preview. Upload the spreadsheet again to review the latest details.");
+              audit(actor, "asset_updated", "asset", existing.id, plan.previous, plan.patch, "Bulk spreadsheet update");
+            }
+            results.push({ row: rowNumber, identifier, action: plan.changes.length ? "Update" : "Skipped",
+              message: plan.changes.length ? "Review the proposed device changes." : "No changes to the editable fields.",
+              changes: plan.changes, assetRevision: plan.revision });
+            return;
+          }
+          if (existing) {
+            if (!employee) throw new AssetManagementError("This serial or barcode already exists. Enter an Employee Email to assign it, or edit the device in Assets.");
+            if (importedAssetIds.has(existing.id)) throw new AssetManagementError("Keep one assignment row per device. This device already appears in the spreadsheet.");
+            importedAssetIds.add(existing.id);
+            if ((serialNumber && !bySerial) || (barcode && !byBarcode))
+              throw new AssetManagementError("The serial number and barcode must both match the same existing asset when both are supplied.");
+            const assignment = checkAssetImportAssignment(database, companyId, existing, employee.id, clean(row.assetType), clean(row.status));
+            if (assignment.error) throw new AssetManagementError(assignment.error);
+            if (!assignment.alreadyAssigned) assignAsset({ assetId: existing.id, employeeId: employee.id }, actor);
+            results.push({ row: rowNumber, identifier, action: assignment.alreadyAssigned ? "Skipped" : "Update", message: assignment.alreadyAssigned
+              ? `This device is already assigned to ${employee.name}.`
+              : `Assign existing device to ${employee.name} (${email}).` });
+            return;
+          }
+          for (const key of ["purchaseDate", "warrantyStartDate", "warrantyEndDate"]) {
+            if (/^(na|n\/a)$/i.test(clean(row[key]))) row[key] = "";
+          }
+          const invalidChoice = validateAssetImportChoices(row, catalog!);
+          if (invalidChoice) throw new AssetManagementError(invalidChoice);
+          if (employee && !isAssetImportInStock(clean(row.status)))
+            throw new AssetManagementError("Use Instock in the Status column to create and assign this device.");
           const historicalLaptop = clean(row.assetType) === "Laptop" && clean(row.status) === "Decommissioned";
-          if (historicalLaptop && !assetPermissions(actor).canDecommission)
+          if (historicalLaptop && !permissions.canDecommission)
             throw new AssetManagementError("Allocation and decommission permissions are required to import retired laptops.");
-          if (clean(row.assetType) === "Laptop" && !assetPermissions(actor).canManageFinancials &&
-            ["purchaseDate", "warrantyStartDate", "warrantyEndDate", "invoiceNumber", "purchasePrice"].some(key => clean(row[key])))
-            throw new AssetManagementError("Financial permissions are required to preserve laptop invoice and warranty details.");
+          if (!permissions.canManageFinancials &&
+            ["purchaseDate", "warrantyStartDate", "warrantyEndDate", "invoiceNumber", "purchasePrice", "purchaseCurrency", "vendor", "poNumber"].some(key => clean(row[key])))
+            throw new AssetManagementError("Financial permissions are required to import purchase and warranty details.");
           let disks: unknown;
           if (clean(row.storageDisks)) {
             try { disks = JSON.parse(clean(row.storageDisks)); }
             catch { throw new AssetManagementError("Storage Disks must contain a JSON array."); }
           }
-          saveManagedAsset({ ...row, status: clean(row.status).toLowerCase() === "instock" ? "Available" : row.status,
+          const { id: assetId } = saveManagedAsset({ ...row, status: isAssetImportInStock(clean(row.status)) ? "Available" : row.status,
             storageDisks: disks, storageKnown: row.storageKnown === true || clean(row.storageKnown).toLowerCase() === "true" }, actor,
             historicalLaptop ? {
               source: Object.fromEntries(Object.entries(row).map(([key, value]) => [key, clean(value)])),
               warnings: [{field:"history", message:"Retired laptop: historical retirement date and disposal outcome are unknown."}],
               historical: true,
             } : undefined, clean(row.assetType) === "Laptop");
+          if (employee) assignAsset({ assetId, employeeId: employee.id }, actor);
+          importedAssetIds.add(assetId);
           results.push({
             row: rowNumber,
             identifier,
-            action: existing ? "Update" : "Create",
-            message: historicalLaptop
+            action: "Create",
+            message: employee ? `Create device and assign it to ${employee.name} (${email}).` : historicalLaptop
               ? "Retired laptop will be created as Decommissioned; historical date and disposal outcome remain unknown."
-              : existing
-              ? "Existing asset will be updated."
               : "New asset will be created.",
           });
         }
@@ -2415,7 +2465,7 @@ export function bulkImport(input: Record<string, unknown>, actor: SessionUser) {
 
   let results: ImportResult[];
   try {
-    results = run();
+    results = kind === "assets" ? run.immediate() : run();
   } catch (error) {
     if (error instanceof ImportRollback) results = error.results;
     else throw error;
@@ -3250,7 +3300,7 @@ export function assignAsset(
       );
     database
       .prepare(
-        "update assets set status = 'Assigned', owner = ?, updated_by = ?, updated_at = ? where id = ? and company_id = ?",
+        "update assets set status = 'Assigned', owner = ?, updated_by = ?, updated_at = ?, version = version + 1 where id = ? and company_id = ?",
       )
       .run(employee.fullName, actor.id, now, assetId, companyId);
     audit(actor, "asset_assigned", "allocation", id, null, {

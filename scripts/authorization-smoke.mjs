@@ -79,9 +79,14 @@ try {
   database.close();
 
   const viewerCookie = await login('viewer@example.test');
-  const viewerAssets = await fetch(`${origin}/api/assets`, { headers: { cookie: viewerCookie } });
+  const adminTag = (await fetch(`${origin}/api/assets`, { headers: { cookie: adminCookie } })).headers.get('etag');
+  assert.ok(adminTag);
+  const viewerAssets = await fetch(`${origin}/api/assets`, { headers: { cookie: viewerCookie, 'if-none-match': adminTag } });
   assert.equal(viewerAssets.status, 200);
-  assert.doesNotMatch(JSON.stringify(await viewerAssets.json()), /foreign_asset|LAP-FOREIGN/);
+  assert.notEqual(viewerAssets.headers.get('etag'), adminTag);
+  const viewerData = await viewerAssets.json();
+  assert.equal(viewerData.permissions.canViewFinancials, false);
+  assert.doesNotMatch(JSON.stringify(viewerData), /foreign_asset|LAP-FOREIGN/);
   assert.equal((await fetch(`${origin}/api/users`, { headers: { cookie: viewerCookie } })).status, 403);
   assert.equal((await fetch(`${origin}/api/assets`, {
     method: 'POST', headers: { 'content-type': 'application/json', origin, cookie: viewerCookie },
@@ -180,9 +185,15 @@ try {
   const beforeConcurrentEdit = await fetch(`${origin}/api/assets`, { headers: { cookie: adminCookie } });
   const staleEtag = beforeConcurrentEdit.headers.get('etag');
   assert.ok(staleEtag);
-  assert.equal((await fetch(`${origin}/api/assets`, {
+  assert.match(beforeConcurrentEdit.headers.get('cache-control'), /\bno-store\b/);
+  const unchanged = await fetch(`${origin}/api/assets`, {
     headers: { cookie: adminCookie, 'if-none-match': staleEtag },
-  })).status, 304);
+  });
+  assert.equal(unchanged.status, 304);
+  assert.equal(await unchanged.text(), '');
+  assert.match(unchanged.headers.get('cache-control'), /\bno-store\b/);
+  assert.equal((await fetch(`${origin}/api/assets`, { headers: { cookie: viewerCookie, 'if-none-match': staleEtag } })).status, 401);
+  assert.equal((await fetch(`${origin}/api/assets`, { headers: { 'if-none-match': staleEtag } })).status, 401);
   const firstConcurrentEdit = await fetch(`${origin}/api/assets`, {
     method: 'PUT', headers: { 'content-type': 'application/json', origin, cookie: adminCookie },
     body: JSON.stringify({ action: 'saveAsset', id: 'formula_asset', assetOwner: 'Example Owner', expectedVersion: 1, assetType: 'laptop', brand: 'Test', model: 'Concurrent', serialNumber: 'CONCURRENT-1', location: '\t=HYPERLINK("https://example.invalid")', status: 'Available', condition: 'Good' }),

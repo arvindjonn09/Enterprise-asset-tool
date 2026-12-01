@@ -1,3 +1,5 @@
+import { locationCountry, locationRegions } from "../assets/location-address.ts";
+
 export type Geography = {location:string;region:string;country:string;area:string};
 export type Scope = {region:string;country:string;area:string;site:string};
 export type OverviewData = {
@@ -29,13 +31,28 @@ export function geographyFor(location:string, hierarchy:Geography[]):Geography {
   return hierarchy.find(row=>same(row.location,location)) || {location:location || 'Location not recorded',region:'APAC',country:'',area:''};
 }
 export function employeeGeography(employee:OverviewData["employees"][number], hierarchy:Geography[]):Geography {
-  const location=geographyFor(employee.location || "",hierarchy);
-  return {...location,country:employee.corpCountry?.trim() || location.country,area:employee.corpState?.trim() || location.area};
+  const location = employee.location?.trim() || "";
+  const site = location ? hierarchy.find(row => same(row.location, location)) : undefined;
+  const siteCountry = site?.country.trim() || "";
+  const corporateCountry = employee.corpCountry?.trim() || "";
+  const country = corporateCountry || siteCountry;
+  const countryReference = locationCountry(country);
+  const sameSiteCountry = !corporateCountry || same(country, siteCountry) ||
+    (countryReference && countryReference === locationCountry(siteCountry));
+  const siteRegion = sameSiteCountry ? site?.region.trim() || "" : "";
+  const standardRegion = Object.keys(locationRegions).some(region => same(region, siteRegion));
+  return {
+    location: site?.location || location || "Location not recorded",
+    region: (!standardRegion && siteRegion) || countryReference?.region ||
+      (siteRegion && (country || !same(siteRegion, "APAC")) ? siteRegion : "Unclassified"),
+    country,
+    area: employee.corpState?.trim() || (sameSiteCountry ? site?.area.trim() || "" : ""),
+  };
 }
 export function overviewGeographies(data:OverviewData):Geography[] {
   const hierarchy=data.referenceData?.locationHierarchy || [];
   const rows=[...hierarchy,...data.assets.map(row=>geographyFor(row.location,hierarchy)),...data.employees.filter(row=>row.status==="Active").map(row=>employeeGeography(row,hierarchy))];
-  return [...new Map(rows.map(row=>[JSON.stringify([row.country,row.area,row.location]),row])).values()]
+  return [...new Map(rows.map(row=>[JSON.stringify([row.region,row.country,row.area,row.location]),row])).values()]
     .sort((a,b)=>a.country.localeCompare(b.country)||a.area.localeCompare(b.area)||a.location.localeCompare(b.location));
 }
 export function matchesOverviewScope(geo:Geography,scope:Scope) {

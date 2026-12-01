@@ -1,4 +1,7 @@
+import { locationCountry } from "@/lib/assets/location-address";
 import { employeeGeography, type Geography } from "@/lib/dashboard/location-summary";
+
+export const peopleReportEmploymentTypes = ["Full-time", "Contractor"] as const;
 
 export type PeopleReportEmployee = {
   id: string;
@@ -6,6 +9,7 @@ export type PeopleReportEmployee = {
   fullName: string;
   workEmail: string;
   department: string;
+  employmentType?: string;
   status: string;
   location: string;
   corpCountry?: string;
@@ -24,6 +28,7 @@ export type PeopleReportRow = {
   workEmail: string;
   department: string;
   employmentStatus: string;
+  employmentType: string;
   region: string;
   country: string;
   state: string;
@@ -33,6 +38,7 @@ export type PeopleReportRow = {
 };
 
 export type PeopleReportFilters = {
+  employmentType: string;
   region: string;
   country: string;
   state: string;
@@ -52,7 +58,12 @@ export const peopleReportColumns = [
   "Location",
   "Device status",
   "Assigned devices",
+  "Employment type",
 ] as const;
+
+export function peopleReportCountry(value: string) {
+  return locationCountry(value)?.name || value;
+}
 
 export function buildPeopleReportRows(
   employees: PeopleReportEmployee[],
@@ -76,8 +87,9 @@ export function buildPeopleReportRows(
       workEmail: employee.workEmail,
       department: employee.department,
       employmentStatus: employee.status,
+      employmentType: employee.employmentType?.trim() || "Not recorded",
       region: geography.region,
-      country: geography.country || "Unclassified",
+      country: peopleReportCountry(geography.country) || "Unclassified",
       state: geography.area || "Unclassified",
       location: geography.location || "Location not recorded",
       deviceStatus: assignedDevices.length ? "Assigned" : "Not assigned",
@@ -92,6 +104,7 @@ export function filterPeopleReport(
 ) {
   return rows.filter(
     (row) =>
+      (!filters.employmentType || row.employmentType === filters.employmentType) &&
       (!filters.region || row.region === filters.region) &&
       (!filters.country || row.country === filters.country) &&
       (!filters.state || row.state === filters.state) &&
@@ -113,5 +126,6 @@ export function peopleReportValues(row: PeopleReportRow) {
     row.location,
     row.deviceStatus,
     row.assignedDevices,
+    row.employmentType,
   ];
 }

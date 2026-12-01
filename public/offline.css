@@ -1,0 +1,11 @@
+:root {
+  color-scheme: dark;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  background: #050b14;
+  color: #f8fafc;
+}
+body { display: grid; min-height: 100vh; margin: 0; place-items: center; }
+.card { max-width: 34rem; margin: 1rem; padding: 2rem; border: 1px solid #334155; border-radius: 1rem; background: #111827; }
+h1 { margin-top: 0; }
+p { color: #cbd5e1; line-height: 1.5; }
+a { display: inline-block; padding: .75rem 1rem; border-radius: .6rem; background: #7c3aed; color: white; text-decoration: none; font-weight: 600; }

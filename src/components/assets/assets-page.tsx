@@ -2,11 +2,14 @@
 
 import "./assets-page.css";
 import { AssetFiltersBar, filterAssetRows, type AssetFilters } from "./asset-filters";
-import { assetImportColumns, importAssetTypes, type ImportAssetType, type ImportColumn } from "@/lib/assets/import-templates";
+import { assetImportColumns, employeeImportColumns, employeeImportLimit, importAssetTypes, type ImportAssetType } from "@/lib/assets/import-templates";
+import { buildPeopleReportRows } from "@/lib/reporting/people-report";
+import type { SummaryType } from "@/lib/reporting/summary-report";
 import { ReportingManagerPicker } from "./reporting-manager-picker";
 import { BulkAllocationDialog } from "./bulk-allocation-dialog";
 import { AccessibleDialog } from "../shared/accessible-dialog";
 import { AssetAge, AssetWarnings, DiskEditor } from "./asset-register-fields";
+import { useAssetRegister } from "./use-asset-register";
 import { compareLifecycleEvents } from "@/lib/assets/lifecycle-order.mjs";
 import { assetPlaces, assetUsesPlace, conditionChoices, hardwareLabel, isDesktopRegister, storageLabel, type AssetWarning, type StorageDisk } from "@/lib/assets/desktop-register";
 
@@ -30,10 +33,12 @@ import {
   Download,
   FileClock,
   Filter,
+  Headphones,
   Keyboard,
   Laptop,
   Monitor,
   Moon,
+  Mouse,
   PackageCheck,
   Plus,
   RefreshCw,
@@ -61,6 +66,7 @@ import { getWarrantyStatus } from "@/components/dashboard/warranty-summary";
 import {
   assetTypes,
   modelsForBrand,
+  purchaseCurrencies,
 } from "@/lib/assets/asset-specs";
 import { ReportBuilder } from "./report-builder";
 import { SummaryReportBuilder } from "./summary-report-builder";
@@ -333,9 +339,7 @@ export function AssetsPage({
   const router = useRouter();
   const topSearch = useRef<HTMLInputElement>(null);
   const [view, setView] = useState<View>(initialView);
-  const [data, setData] = useState<Data>(blank);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const { data, loading, error, load } = useAssetRegister<Data>(blank);
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState("");
   const [dialog, setDialog] = useState<string | null>(null);
@@ -347,26 +351,6 @@ export function AssetsPage({
   });
   const [assignmentDefaults, setAssignmentDefaults] = useState<AssignmentDefaults>({ employeeId: "", location: "", assetId: "" });
   const theme = useSyncExternalStore(subscribeTheme, readTheme, () => "dark");
-
-  async function load() {
-    setLoading(true);
-    setError("");
-    try {
-      const response = await fetch("/api/assets", { cache: "no-store" });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok)
-        throw new Error(result.error || "Unable to load Asset Management.");
-      setData(result);
-    } catch (nextError) {
-      setError(
-        nextError instanceof Error
-          ? nextError.message
-          : "Unable to load Asset Management.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -397,7 +381,7 @@ export function AssetsPage({
       void load();
     });
     return () => window.clearTimeout(viewTimer);
-  }, []);
+  }, [load]);
 
   function openAssignment(assetId?: string) {
     const asset = data.assets.find((item) => item.id === assetId);
@@ -543,6 +527,7 @@ export function AssetsPage({
           </label>
           <div className="top-actions">
             <span className="role-indicator">{data.permissions.roleLabel}</span>
+            {view === "assets" && <button type="button" aria-label="Refresh assets" title="Refresh assets" disabled={loading} onClick={() => void load()}><RefreshCw size={18}/></button>}
             <button
               className="theme-toggle"
               aria-label="Toggle theme"
@@ -725,7 +710,6 @@ function Content({
   save: (action: string, body: Record<string, unknown>) => Promise<string>;
   isAdmin: boolean;
 }) {
-  const showPlace = assets.some(asset => assetUsesPlace(asset.assetType));
   const currentEmployees = new Map(data.allocations.filter(item => !item.returnedAt).map(item => [item.assetId, item.employeeName]));
   if (view === "overview")
     return <ExecutiveHome data={data} open={open} isAdmin={isAdmin} mode={overviewMode} />;
@@ -852,7 +836,6 @@ function Content({
           "Condition",
           "Location",
           "Employee",
-          ...(showPlace ? ["Place"] : []),
           "Storage",
           "Years old",
           "Actions",
@@ -896,7 +879,6 @@ function Content({
             asset.condition || "Unknown",
             asset.location || "—",
             currentEmployees.get(asset.id) || "Unassigned",
-            ...(showPlace ? [assetUsesPlace(asset.assetType) ? asset.place || "Unknown" : ""] : []),
             storageLabel(asset.storageDisks,asset.storageKnown) || "Unknown",
             <AssetAge key="age" start={asset.warrantyStartDate} initial={asset.yearsOld}/>,
             data.permissions.canManageRecords ? (
@@ -1177,6 +1159,9 @@ function Reports({
   query: string;
   setQuery: (value: string) => void;
 }) {
+  const [reportType, setReportType] = useState<SummaryType>("assets");
+  const hierarchy = data.referenceData.locationHierarchy;
+  const peopleRows = useMemo(() => buildPeopleReportRows(data.employees, data.allocations, hierarchy || []), [data.employees, data.allocations, hierarchy]);
   const reportMeta = [
     { icon: Laptop, label: "Complete asset register", detail: `${data.assets.length} records`, chip: "Open register" },
     { icon: Users, label: "Current employee asset holdings", detail: `${data.allocations.filter((item) => !item.returnedAt).length} active`, chip: "Filtered view" },
@@ -1211,14 +1196,16 @@ function Reports({
       />
       <ReportBuilder
         assets={data.assets}
-        employees={data.employees}
-        allocations={data.allocations}
-        locationHierarchy={data.referenceData.locationHierarchy || []}
+        peopleRows={peopleRows}
+        reportType={reportType}
+        setReportType={setReportType}
         canExport={data.permissions.canExport}
       />
       <SummaryReportBuilder
         assets={data.assets}
-        locationHierarchy={data.referenceData.locationHierarchy || []}
+        peopleRows={peopleRows}
+        type={reportType}
+        locationHierarchy={hierarchy || []}
         canExport={data.permissions.canExport}
       />
       <SearchBar
@@ -1931,7 +1918,7 @@ function Dialog({
                   defaultValue={editAsset?.purchaseCurrency || "AUD"}
                   aria-label="Purchase currency"
                 >
-                  {["AUD", "NZD", "USD", "INR", "GBP", "EUR", "SGD", "AED"].map(
+                  {purchaseCurrencies.map(
                     (value) => (
                       <option key={value}>{value}</option>
                     ),
@@ -3127,6 +3114,7 @@ type ImportPreview = {
     message: string;
     warnings?: AssetWarning[];
     changes?: Array<{ field: string; before: string; after: string }>;
+    assetRevision?: string;
     asset?: {assetTag:string;assetType:string;brand:string;model:string;status:string;assetOwner:string;place:string;ssd:string;purchaseDate:string;warrantyStartDate:string;warrantyEndDate:string};
   }>;
   create: number;
@@ -3136,21 +3124,6 @@ type ImportPreview = {
   imported: number;
   notInFile?: Array<{ name: string; email: string; location: string }>;
 };
-
-// HR export columns. Email identifies each person; Work Location must match an Administration location.
-const employeeImportColumns: ImportColumn[] = [
-  { header: "Employee Name", key: "employeeName", required: true, example: "Alex Morgan" },
-  { header: "Email", key: "email", required: true, example: "alex.morgan@example.com" },
-  { header: "Employee Status", key: "employeeStatus", allowed: "Active (or blank); Leave → On Leave; Terminated/Inactive/Withdrawn → Inactive (existing staff go through offboarding)", example: "Active" },
-  { header: "Employee Class", key: "employeeClass", allowed: "Contract/Contingent → Contractor; Temp → Temporary employee; otherwise Full-time", example: "Regular Full Time" },
-  { header: "Job Title", key: "jobTitle", example: "Software Engineer" },
-  { header: "Company Code", key: "companyCode", example: "Free text" },
-  { header: "Supervisor Name", key: "supervisorName", allowed: "Linked when exactly one employee has this name", example: "Sam Lee" },
-  { header: "Work Location Code", key: "workLocationCode", example: "Free text" },
-  { header: "Work Location", key: "workLocation", required: true, requiredNote: "Column required; a blank or unknown value is flagged ⚠ and the employee is still added", allowed: "A location from Administration", example: "Canberra" },
-  { header: "Corp State", key: "corpState", example: "ACT" },
-  { header: "Corp Country", key: "corpCountry", example: "Australia" },
-];
 
 function Import({
   kind,
@@ -3162,9 +3135,10 @@ function Import({
   imported: (count: number) => Promise<void>;
 }) {
   const employees = kind === "import-employees";
+  const [assetMode, setAssetMode] = useState<"create" | "update">("create");
   const [selectedType, setSelectedType] = useState<ImportAssetType | null>(null);
   const columns = employees ? employeeImportColumns : assetImportColumns;
-  const maxRows = employees ? 2000 : 1000;
+  const maxRows = employees ? employeeImportLimit : 1000;
   const sheetName = employees ? "Employees" : "Assets";
   const [rows, setRows] = useState<Array<Record<string, string>>>([]);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
@@ -3177,6 +3151,10 @@ function Import({
 
   function chooseType(type: ImportAssetType) {
     setSelectedType(type);
+    resetUpload();
+  }
+
+  function resetUpload() {
     setRows([]);
     setPreview(null);
     setError("");
@@ -3184,60 +3162,6 @@ function Import({
     setDesktopTable(null);
     desktopTableRef.current = null;
     if (fileInputRef.current) fileInputRef.current.value = "";
-  }
-
-  async function downloadTemplate() {
-    setError("");
-    try {
-      const { default: writeXlsxFile } = await import(
-        "write-excel-file/browser"
-      );
-      const heading = (value: string) => ({
-        value,
-        fontWeight: "bold" as const,
-        backgroundColor: "#EDE9FE",
-      });
-      const instructions = [
-        [heading(`${sheetName} bulk import`)],
-        [
-          "Enter data on the Data sheet without changing the column headings. Required fields are marked below.",
-        ],
-        [
-          employees
-            ? "Paste the HR export with these headings. Email identifies existing employees; Work Location must match a location in Administration."
-            : "Manufacturer serial numbers identify devices. Existing assets are never overwritten by an import.",
-        ],
-        [],
-        ["Field", "Required", "Allowed values / format", "Example"].map(
-          heading,
-        ),
-        ...columns.map((column) => [
-          column.header,
-          column.requiredNote || (column.required ? "Yes" : "No"),
-          column.allowed || "Free text",
-          column.example,
-        ]),
-      ];
-      const data = [columns.map((column) => heading(column.header))];
-      await writeXlsxFile([
-        {
-          data: instructions,
-          sheet: "Instructions",
-          columns: [{ width: 32 }, { width: 40 }, { width: 65 }, { width: 28 }],
-          stickyRowsCount: 1,
-        },
-        {
-          data,
-          sheet: sheetName,
-          columns: columns.map((column) => ({
-            width: Math.max(16, Math.min(32, column.header.length + 4)),
-          })),
-          stickyRowsCount: 1,
-        },
-      ]).toFile(`${employees ? "employee" : "asset"}-import-template.xlsx`);
-    } catch {
-      setError("Unable to create the Excel template.");
-    }
   }
 
   async function read(file?: File) {
@@ -3269,6 +3193,7 @@ function Import({
       if (table.length < 2)
         throw new Error("The spreadsheet has no data rows.");
       if (!employees && isDesktopRegister(table[0].map(v=>String(v ?? "")))) {
+        if (assetMode === "update") throw new Error("Use the standard Bulk Import template to update existing devices.");
         if (selectedType !== "Desktop") throw new Error("This is a desktop register. Select Desktop before choosing this file.");
         const serialised = table.map(row=>row.map(value=>value instanceof Date ? value.toISOString().slice(0,10) : value));
         desktopTableRef.current = serialised;
@@ -3279,13 +3204,15 @@ function Import({
       const headers = table[0].map((value) =>
         normaliseHeader(String(value ?? "")),
       );
+      if (!employees && headers.filter(header => header === normaliseHeader("Employee Email")).length > 1)
+        throw new Error("Use only one Employee Email column for asset assignments.");
       // A renamed heading would otherwise read as blank and skip every row; reject the file instead.
       const missingColumns = employees ? columns.filter((column) => column.required && !headers.includes(normaliseHeader(column.header))).map((column) => column.header) : [];
       if (missingColumns.length)
         throw new Error(`The file is missing these columns: ${missingColumns.join(", ")}. Use the headings from the employee template.`);
       // Preview row numbers come from the parsed file, independently of S.NO.
-      const importColumns = columns.filter((column) => column.key !== "rowNumber" &&
-        (column.key !== "place" || !selectedType || assetUsesPlace(selectedType)));
+      const importColumns = columns.filter(column => column.key !== "rowNumber");
+      if (!employees && selectedType && assetUsesPlace(selectedType)) importColumns.push({ header: "Place", key: "place", example: "" });
       const rowNumberHeader = !employees && normaliseHeader("S.NO");
       const mapped = table
         .map((row, index) => ({ row, sheetRow: String(index + 1) }))
@@ -3296,7 +3223,7 @@ function Import({
         .map(({ row, sheetRow }) =>
           Object.fromEntries([["__row", sheetRow], ...
             importColumns.map((column) => {
-              const aliases: Record<string,string[]> = {purchaseDate:["Purchase Date","Purchasing Date"],ssd:["SSD","Storage"],storageDisks:["Storage Disks"],storageKnown:["Storage Known"]};
+              const aliases: Record<string,string[]> = {purchaseDate:["Purchase Date","Purchasing Date"],model:["Model"],ssd:["SSD"]};
               const index = headers.findIndex(h=>[column.header,...(aliases[column.key] || [])].some(alias=>h === normaliseHeader(alias)));
               const value = index < 0 ? "" : row[index];
               return [
@@ -3337,6 +3264,8 @@ function Import({
     setBusy(true);
     setError("");
     try {
+      const revisions = !employees && assetMode === "update" && !dryRun
+        ? new Map(preview?.results.map(result => [String(result.row), result.assetRevision])) : null;
       const response = await fetch("/api/assets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -3345,7 +3274,8 @@ function Import({
           table: desktopTableRef.current,
           kind: employees ? "employees" : "assets",
           assetType: employees ? undefined : selectedType,
-          rows: nextRows,
+          mode: employees ? undefined : assetMode,
+          rows: revisions ? nextRows.map(row => ({ ...row, __assetRevision: revisions.get(row.__row) })) : nextRows,
           dryRun,
         }),
       });
@@ -3353,7 +3283,7 @@ function Import({
       if (!response.ok)
         throw new Error(result.error || "Unable to validate the spreadsheet.");
       setPreview(result.result);
-      if (!dryRun) await imported(result.result.imported);
+      if (!dryRun && result.result.imported > 0 && !result.result.errors) await imported(result.result.imported);
     } catch (nextError) {
       setError(
         nextError instanceof Error
@@ -3381,21 +3311,22 @@ function Import({
         <p>
           {employees ? "Download the employee template or choose a completed file to review before importing." : "Choose a device type, then download its Excel template or upload a completed file."}
         </p>
+        {!employees && <Field label="Import mode"><select value={assetMode} disabled={busy} onChange={event => {
+          setAssetMode(event.target.value === "update" ? "update" : "create");
+          resetUpload();
+        }}><option value="create">Add or assign assets</option><option value="update">Update existing assets</option></select></Field>}
         {!employees && <div className="import-device-types" role="group" aria-label="Device type">
           {importAssetTypes.map(type => {
-            const Icon = type === "Laptop" ? Laptop : type === "Keyboard" ? Keyboard : Monitor;
+            const Icon = { Laptop, Keyboard, Headset: Headphones, Mouse, Desktop: Monitor, Monitor, Dock: Monitor }[type];
             return <button key={type} type="button" aria-pressed={selectedType === type} disabled={busy} onClick={() => chooseType(type)}><Icon size={22}/><span>{type}</span></button>;
           })}
         </div>}
         {(employees || selectedType) && <section className="import-device-files" aria-label={employees ? "Employee import files" : `${selectedType} import files`}>
         {!employees && <h3>{selectedType} import</h3>}
         <div className="import-steps">
-          {employees ? <button onClick={() => void downloadTemplate()}>
-            <Download size={16} />
-            Download Excel template
-          </button> : <a href={`/templates/${selectedType?.toLowerCase()}-import-template.xlsx`} download>
+          <a href={`/api/assets?format=import-template&${employees ? "kind=employees" : `assetType=${selectedType}`}`} download>
             <Download size={16} />Download Excel template
-          </a>}
+          </a>
           <button type="button" disabled={busy} onClick={() => fileInputRef.current?.click()}>
             <Upload size={16} />
             <span>{busy ? "Reading…" : "Choose completed file"}</span>
@@ -3407,17 +3338,18 @@ function Import({
               disabled={busy}
               type="file"
               accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
-              onChange={(event) => void read(event.target.files?.[0])}
+              onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void read(file); }}
             />
         </div>
         {fileName && <p className="import-file-name">Selected file: <strong>{fileName}</strong></p>}
         <small>
           {employees
             ? "Required: Employee Name and Email (rows without them are skipped). A missing or unknown Work Location is flagged ⚠, but the employee is still added."
-            : "Provide Brand, Model, Location, Status and a serial number or barcode. Asset Type can default to your selection. S.NO is optional. Leave Place blank for Laptop and Dock."}{" "}
+            : assetMode === "update" ? "Match the device by serial number or barcode. Edit Storage, Processor, RAM, Condition or Description. Blank cells keep the saved value. If you include Employee Email, it must match the current assignee."
+            : "New devices need Brand, Model Number, Location, Status and a serial number or barcode. To assign an existing in-stock device, enter its serial number or barcode and the Employee Email."}{" "}
           Maximum {employees ? "2,000" : "1,000"} rows.
         </small>
-        {!employees && selectedType === "Desktop" && <small className="import-file-hint">The existing desktop register, including its PowerEdge servers, is also supported.</small>}
+        {!employees && assetMode === "create" && selectedType === "Desktop" && <small className="import-file-hint">The existing desktop register, including its PowerEdge servers, is also supported.</small>}
         </section>}
         {error && (
           <p className="error" role="alert">
@@ -3454,8 +3386,7 @@ function Import({
                   </tr>
                 </thead>
                 <tbody>
-                  {/* Employee previews list every row so all changes can be reviewed before confirming. */}
-                  {preview.results.slice(0, employees ? 2000 : 100).map((result) => (
+                  {preview.results.map((result) => (
                     <tr key={result.row}>
                       <td>{result.row}</td>
                       <td>{result.identifier}</td>
@@ -3469,11 +3400,6 @@ function Import({
               </table>
             </div>
             {preview.notInFile?.length ? <details className="import-not-in-file"><summary>Not in this file ({preview.notInFile.length}): review for offboarding. Nothing is changed for these people.</summary><ul>{preview.notInFile.map((person, index) => <li key={`${index}:${person.email}`}>{person.name} · {person.email || "no email"} · {person.location}</li>)}</ul></details> : null}
-            {!employees && preview.results.length > 100 && (
-              <small>
-                Showing the first 100 of {preview.results.length} rows.
-              </small>
-            )}
           </>
         )}
         <div className="dialog-actions">

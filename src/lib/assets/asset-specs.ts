@@ -45,6 +45,8 @@ export function assetTypeRequiresSpecs(assetType: unknown) {
 
 export const specRequiredAssetTypesLabel = "laptops, desktops, servers, mobile phones and tablets";
 
+export const purchaseCurrencies: readonly string[] = ["AUD", "NZD", "USD", "INR", "GBP", "EUR", "SGD", "AED"];
+
 export const repairCurrencies = [
   { code: "AUD", label: "Australia" },
   { code: "INR", label: "India" },

@@ -2,25 +2,24 @@
 
 import { useState } from "react";
 import { Download } from "lucide-react";
-import { buildPeopleReportRows, type PeopleReportAllocation, type PeopleReportEmployee } from "@/lib/reporting/people-report";
-import type { Geography } from "@/lib/dashboard/location-summary";
+import { peopleReportEmploymentTypes, type PeopleReportRow } from "@/lib/reporting/people-report";
+import type { SummaryType } from "@/lib/reporting/summary-report";
 
 type AssetOption = { location: string; assetType: string; status: string };
 
 export function ReportBuilder({
   assets,
-  employees,
-  allocations,
-  locationHierarchy,
+  peopleRows,
+  reportType,
+  setReportType,
   canExport,
 }: {
   assets: AssetOption[];
-  employees: PeopleReportEmployee[];
-  allocations: PeopleReportAllocation[];
-  locationHierarchy: Geography[];
+  peopleRows: PeopleReportRow[];
+  reportType: SummaryType;
+  setReportType: (type: SummaryType) => void;
   canExport: boolean;
 }) {
-  const [reportType, setReportType] = useState<"assets" | "people">("assets");
   const [region, setRegion] = useState("");
   const [country, setCountry] = useState("");
   const [state, setState] = useState("");
@@ -28,7 +27,6 @@ export function ReportBuilder({
   const locations = [...new Set(assets.map((asset) => asset.location).filter(Boolean))].sort();
   const assetTypes = [...new Set(assets.map((asset) => asset.assetType).filter(Boolean))].sort();
   const statuses = [...new Set(assets.map((asset) => asset.status).filter(Boolean))].sort();
-  const peopleRows = buildPeopleReportRows(employees, allocations, locationHierarchy);
   const options = (values: string[]) => [...new Set(values)].sort();
   const regions = options(peopleRows.map((row) => row.region));
   const countries = options(peopleRows.filter((row) => !region || row.region === region).map((row) => row.country));
@@ -44,7 +42,7 @@ export function ReportBuilder({
       <form action="/api/assets" method="get">
         <label>
           <span>Report type</span>
-          <select name="reportType" value={reportType} onChange={(event) => setReportType(event.target.value as "assets" | "people")}>
+          <select name="reportType" value={reportType} onChange={(event) => setReportType(event.target.value as SummaryType)}>
             <option value="assets">Assets</option>
             <option value="people">People / users</option>
           </select>
@@ -76,6 +74,13 @@ export function ReportBuilder({
             </select>
           </label>
         </> : <>
+          <label>
+            <span>Employment type</span>
+            <select key="employmentType" name="employmentType" defaultValue="">
+              <option value="">All employment types</option>
+              {peopleReportEmploymentTypes.map((type) => <option key={type}>{type}</option>)}
+            </select>
+          </label>
           <label>
             <span>Region</span>
             <select name="region" value={region} onChange={(event) => { setRegion(event.target.value); setCountry(""); setState(""); setPeopleLocation(""); }}>

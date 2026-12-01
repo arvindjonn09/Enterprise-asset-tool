@@ -23,7 +23,7 @@ try {
   const post=async body=>{const r=await fetch(origin+'/api/assets',{method:'POST',headers:{origin,cookie,'content-type':'application/json'},body:JSON.stringify(body)});return {status:r.status,body:await r.json()};};
   const initial=await fetch(origin+'/api/assets',{headers:{cookie}});assert.equal(initial.status,200);await initial.json();
   database=new Database(dbPath);
-  for(const input of [{type:'asset_owner',name:'Test owner'},{type:'brand',name:'HP'},{type:'location',name:'Chennai',isDraft:true}]) {
+  for(const input of [{type:'asset_owner',name:'Test owner'},{type:'brand',name:'HP'},{type:'brand',name:'Lenovo'},{type:'model',name:'ThinkPad P14s Gen 6',brand:'Lenovo'},{type:'location',name:'Chennai',isDraft:true}]) {
     const ref=await post({action:'saveReference',...input});assert.equal(ref.status,201,JSON.stringify(ref.body));
   }
   const modelAsset={assetType:'Laptop',assetOwner:'Test owner',status:'Reserved',location:'Chennai',condition:'Good',place:'Office',processor:'i5',ram:'8 GB',ssd:'256 GB',storageDisks:'[]',storageKnown:'true',warrantyStartDate:'2025-01-01',brand:'LENOVO',model:'ThinkPad P14s Gen 6',serialNumber:'QA-MODEL',warrantyEndDate:'2029-08-05'};
@@ -31,8 +31,12 @@ try {
   assert.equal(imported.body.result.imported,1,JSON.stringify(imported.body));
   const get=async()=>{const response=await fetch(origin+'/api/assets',{headers:{cookie}});assert.equal(response.status,200);return response.json();};
   const asset=()=>database.prepare("select id,company_id,review_warnings,import_source from assets where serial_number='QA-MODEL'").get();
+  const fresh=asset();
+  const removed=await post({action:'deleteReference',type:'model',name:modelAsset.model});assert.equal(removed.status,201,JSON.stringify(removed.body));
+  database.prepare('update assets set review_warnings=? where id=?').run(JSON.stringify([{field:'model',message:'Brand/model "Lenovo ThinkPad P14s Gen 6" is not registered in Administration.'}]),fresh.id);
   const original=asset();
-  const warned=async()=> (await get()).assets.find(a=>a.id===original.id).warnings.some(w=>w.field==='model');
+  const warnings=async()=> (await get()).assets.find(a=>a.id===original.id).warnings;
+  const warned=async()=> (await warnings()).some(w=>w.field==='model');
   assert.equal(await warned(),true,'Unregistered model warns');
   const now=new Date().toISOString();
   database.prepare('insert into companies (id,name,slug,status,created_at,updated_at) values(?,?,?,?,?,?)').run('qa-other','QA Other','qa-other','active',now,now);
@@ -40,10 +44,12 @@ try {
   assert.equal(await warned(),true,'Another company model cannot clear warning');
   const wrong=await post({action:'saveReference',type:'model',name:modelAsset.model,brand:'HP'});assert.equal(wrong.status,201,JSON.stringify(wrong.body));
   assert.equal(await warned(),true,'Wrong brand cannot clear warning');
-  database.prepare("update company_reference_items set parent_name='lenovo',name='thinkpad p14s gen 6' where company_id=? and type='model' and name=?").run(original.company_id,modelAsset.model);
-  assert.equal(await warned(),false,'Same company brand/model clears case insensitively');
+  const registered=await post({action:'saveReference',type:'model',name:'Lenovo ThinkPad P14s Gen 6',brand:'Lenovo'});
+  assert.equal(registered.status,201,JSON.stringify(registered.body));
+  assert.equal(await warned(),false,'Same company brand/model clears with the brand included in the catalog name');
+  assert.ok((await warnings()).some(w=>w.field==='location'),'Unconfirmed location still warns');
   assert.deepEqual(asset(),original,'Saved warnings and import history remain intact');
-  console.log('PASS: API unregistered, other-company, wrong-brand, case-insensitive resolved model and preserved history.');
+  console.log('PASS: API model warning resolves with a brand prefix. Company, brand, location and history checks passed.');
   const {chromium}=await import('playwright');
   const browser=await chromium.launch({channel:'msedge',headless:true});
   const evidence=path.resolve('.agent-evidence/screenshots/model-warning-warranty');await fs.mkdir(evidence,{recursive:true});
@@ -55,6 +61,9 @@ try {
     for(const [tone,days] of [['success',800],['warning',100],['danger',20]]) {
       const expiry=new Date(base.getTime()+days*86400000).toISOString().slice(0,10);database.prepare('update assets set warranty_end_date=? where id=?').run(expiry,original.id);
       await page.goto(origin+'/assets/'+original.id);await page.locator('.asset-warranty--'+tone).waitFor();
+      const review = page.getByRole('region', {name:'Asset data warnings'});
+      await review.getByRole('paragraph').filter({hasText:'Location address and map link are awaiting confirmation.'}).waitFor();
+      assert.equal(await review.getByText('is not registered in Administration', {exact:false}).count(),0);
       for(const theme of ['dark','light']) for(const [width,height] of [[375,812],[768,1024],[1440,900]]) {
         await page.setViewportSize({width,height});
         await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);

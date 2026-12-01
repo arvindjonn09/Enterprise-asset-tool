@@ -26,7 +26,9 @@ for(const [source,status] of Object.entries({'RETIRED':'Decommissioned','RETIRED
 const unknown=fixture('USING');unknown[4]='NA';unknown[7]='NA';unknown[8]='2020-02-30';
 const unresolved=context.mapLaptopRegister([headers,unknown])[0];
 assert.equal(unresolved.asset.assetOwner,'');assert.equal(unresolved.asset.storageKnown,'false');
-assert.equal(unresolved.asset.warrantyStartDate,'');assert.ok(unresolved.issues.length>=3);
+assert.equal(unresolved.asset.warrantyStartDate,'');
+assert.ok(unresolved.issues.some(issue=>issue.startsWith('Review Warranty Start')));
+assert.ok(unresolved.issues.some(issue=>issue.startsWith('Storage requires review')));
 
 const work=await mkdtemp(path.join(tmpdir(),'laptop-import-'));
 const dbPath=path.join(work,'assets.sqlite');
@@ -64,16 +66,17 @@ try {
   const saved=await run([retired,pending],false);assert.equal(saved.body.result.imported,2,JSON.stringify(saved.body));
   const noOwner=await run([{...pending,serialNumber:'SN-OWNERLESS',assetOwner:''}],false);assert.equal(noOwner.body.result.imported,1,JSON.stringify(noOwner.body));
   const flagged=(await (await fetch(origin+'/api/assets',{headers:{cookie}})).json()).assets.find(a=>a.serialNumber==='SN-OWNERLESS');
-  assert.ok(flagged.warnings.some(w=>w.field==='assetOwner'),'Ownerless laptops show the review warning');
-  const manual=await post({action:'saveAsset',...pending,storageDisks:JSON.parse(pending.storageDisks),storageKnown:true,serialNumber:'SN-MANUAL',assetOwner:''});assert.equal(manual.status,400);assert.match(manual.body.error,/Choose an asset owner/,'Manual saves still require an owner');
+  assert.equal(flagged.assetOwner,'','An optional blank owner stays blank on import');
   const unknownModel={...pending,serialNumber:'SN-NEWMODEL',model:'Unregistered 9000'},noHardware={...pending,serialNumber:'SN-NOSPEC',processor:'',ram:'',ssd:'',storageDisks:'[]',storageKnown:'false'};
-  const lenient=await run([unknownModel,noHardware],false);assert.equal(lenient.body.result.imported,2,JSON.stringify(lenient.body));
+  const rejected=await run([unknownModel,noHardware],false);assert.equal(rejected.body.result.imported,0,JSON.stringify(rejected.body));
+  assert.match(rejected.body.result.results[0].message,/Model Number/);
+  const allowed=await run([noHardware],false);assert.equal(allowed.body.result.imported,1,JSON.stringify(allowed.body));
   const listed=(await (await fetch(origin+'/api/assets',{headers:{cookie}})).json()).assets;
-  const byModel=listed.find(a=>a.serialNumber==='SN-NEWMODEL'),bySpec=listed.find(a=>a.serialNumber==='SN-NOSPEC');
-  assert.ok(byModel.warnings.some(w=>w.field==='model'));assert.match(byModel.notes,/Import note: Brand\/model .* not registered/);
+  const bySpec=listed.find(a=>a.serialNumber==='SN-NOSPEC');
+  assert.ok(!listed.some(a=>a.serialNumber==='SN-NEWMODEL'));
   assert.ok(bySpec.warnings.some(w=>w.field==='hardware'));assert.match(bySpec.notes,/Import note: Processor, RAM or storage/);
   const manualModel=await post({action:'saveAsset',...unknownModel,storageDisks:JSON.parse(unknownModel.storageDisks),storageKnown:true,serialNumber:'SN-MANUAL-2',assetOwner:'Test owner'});assert.equal(manualModel.status,400);assert.match(manualModel.body.error,/Add this brand and model/,'Manual saves still require a registered model');
-  const desktopModel=await run([{...unknownModel,serialNumber:'SN-DESK',assetType:'Desktop'}],true,'Desktop');assert.equal(desktopModel.body.result.errors,1,'Only laptop imports relax brand/model checks');
+  const desktopModel=await run([{...unknownModel,serialNumber:'SN-DESK',assetType:'Desktop'}],true,'Desktop');assert.equal(desktopModel.body.result.errors,1,'Standard asset imports reject unknown models');
   const assets=database.prepare('select serial_number,status,purchase_price_minor,review_warnings,import_source from assets order by serial_number').all();
   assert.equal(assets[0].status,'Decommissioned');assert.equal(assets[1].status,'Reserved');assert.equal(assets[0].purchase_price_minor,null);
   assert.match(assets[0].review_warnings,/retirement date/);assert.match(assets[0].import_source,/Retired/);
@@ -87,12 +90,16 @@ try {
   const workbook=process.argv[2];
   if(workbook) {
     const table=await readSheet(workbook,'Assets');const columns=columnsForAssetType('Laptop');
-    assert.deepEqual(table[0],columns.map(c=>c.header));
-    const rows=table.slice(1).filter(row=>row.some(v=>v!==null&&String(v).trim())).map(row=>Object.fromEntries(columns.map((column,i)=>[column.key,row[i] instanceof Date?row[i].toISOString().slice(0,10):String(row[i]??'').trim()])));
+    const indices=columns.map(column=>table[0].findIndex(header=>header===column.header||(column.key==='model'&&header==='Model')));
+    const rows=table.slice(1).filter(row=>row.some(v=>v!==null&&String(v).trim())).map(row=>Object.fromEntries(columns.map((column,i)=>[column.key,row[indices[i]] instanceof Date?row[indices[i]].toISOString().slice(0,10):String(row[indices[i]]??'').trim()])));
     assert.equal(rows.length,840);assert.equal(rows.filter(r=>r.status==='Decommissioned').length,243);assert.ok(rows.filter(r=>!r.assetOwner).length>=770);
     assert.ok(rows.every(r=>!r.purchasePrice&&!r.purchaseCurrency));
-    // Locations stay mandatory; register the workbook's sites so the preview shows whether every row would import.
-    for(const name of new Set(rows.map(r=>r.location))){const ref=await post({action:'saveReference',type:'location',name,isDraft:true});assert.ok(ref.status===201||/already exists/.test(ref.body.error),JSON.stringify(ref.body));}
+    // Populate only this disposable catalogue before previewing an explicitly supplied historical file.
+    const ensure=async input=>{const ref=await post({action:'saveReference',...input});assert.ok(ref.status===201||/already exists/.test(ref.body.error),JSON.stringify(ref.body));};
+    for(const name of new Set(rows.map(r=>r.location))) await ensure({type:'location',name,isDraft:true});
+    for(const name of new Set(rows.map(r=>r.brand))) await ensure({type:'brand',name});
+    for(const [name,brand] of new Map(rows.map(r=>[r.model,r.brand]))) await ensure({type:'model',name,brand});
+    for(const name of new Set(rows.map(r=>r.assetOwner).filter(Boolean))) await ensure({type:'asset_owner',name});
     const before840=counts();
     const full=await run(rows);assert.equal(full.body.result.imported,0);assert.deepEqual(counts(),before840,'Preview writes nothing');
     assert.equal(full.body.result.errors,0,JSON.stringify(full.body.result.results.filter(r=>r.action==='Error').slice(0,5)));assert.equal(full.body.result.create,840);

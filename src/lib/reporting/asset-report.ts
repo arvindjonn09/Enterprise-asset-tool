@@ -170,7 +170,8 @@ export function createPeopleReportPdf(
   const summary = `Region: ${filters.region || "All"}   Country: ${filters.country || "All"}   State: ${filters.state || "All"}   Location: ${filters.location || "All"}   Device status: ${filters.deviceStatus || "All"}`;
   const reportLines = rows.flatMap((row) => [
     `Name: ${row.fullName} | Employee ID: ${row.employeeId}`,
-    `Email: ${row.workEmail} | Department: ${row.department} | Employment status: ${row.employmentStatus}`,
+    `Email: ${row.workEmail} | Department: ${row.department}`,
+    `Employment type: ${row.employmentType} | Employment status: ${row.employmentStatus}`,
     `Region: ${row.region} | Country: ${row.country} | State: ${row.state} | Location: ${row.location}`,
     `Device status: ${row.deviceStatus} | Assigned devices: ${row.assignedDevices || "None"}`,
     "",
@@ -191,6 +192,7 @@ export function createPeopleReportPdf(
     const content = [
       "BT /F1 13 Tf 30 565 Td (People Report) Tj",
       `0 -18 Td /F1 7 Tf (${pdfText(summary)}) Tj`,
+      `0 -12 Td (Employment type: ${pdfText(filters.employmentType || "All")}) Tj`,
       `0 -12 Td (Generated: ${pdfText(generatedAt.toISOString())}   Records: ${rows.length}   Page: ${pageNumber}/${chunks.length}) Tj`,
       ...pageLines.map((line) => `0 -12 Td (${pdfText(line)}) Tj`),
       "ET",

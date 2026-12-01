@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { assignM365Assets } from '@/lib/microsoft/m365-users';
 import { NextResponse } from "next/server";
 import {
@@ -15,7 +16,6 @@ import {
   deleteReferenceItem,
   deleteReportingManager,
   getAssetManagement,
-  getCompanyDataRevision,
   notifyDispatch,
   notifyDispatchRequest,
   notifyReportingManager,
@@ -46,6 +46,8 @@ import {
 import {
   buildPeopleReportRows,
   filterPeopleReport,
+  peopleReportCountry,
+  peopleReportEmploymentTypes,
   peopleReportColumns,
   peopleReportValues,
   type PeopleReportAllocation,
@@ -53,10 +55,13 @@ import {
   type PeopleReportFilters,
 } from "@/lib/reporting/people-report";
 import { buildApplicationExportSheets } from "@/lib/reporting/application-export";
-import { buildSummaryReport, parseSummaryQuery, summarySheet } from "@/lib/reporting/summary-report";
+import { buildPeopleSummaryReport, buildSummaryReport, parseSummaryQuery, summarySheet } from "@/lib/reporting/summary-report";
 import { getDb } from "@/lib/database/assets-db";
 import { overviewAssetTypes, overviewLocationSummary, type OverviewData, type LocationSummaryType, type Scope } from "@/lib/dashboard/location-summary";
 import { previewBulkAllocations } from "@/lib/assets/bulk-allocations";
+import { assetImportCatalog } from "@/lib/assets/asset-import-catalog";
+import { assetImportWorkbook, employeeImportWorkbook } from "@/lib/assets/asset-import-workbook";
+import { importAssetTypes } from "@/lib/assets/import-templates";
 
 export const runtime = "nodejs";
 
@@ -69,11 +74,22 @@ export async function GET(request: Request) {
         { status: permission.status },
       );
 
-    const format = new URL(request.url).searchParams.get("format");
-    const revision = getCompanyDataRevision(permission.user);
-    const etag = `"assets-${revision}"`;
-    if (!format && request.headers.get("if-none-match") === etag) {
-      return new NextResponse(null, { status: 304, headers: { etag } });
+    const search = new URL(request.url).searchParams;
+    const format = search.get("format");
+    if (format === "import-template") {
+      const { role, companyId } = permission.user;
+      if (!companyId || !roleHasPermission(role, "manage_asset_records"))
+        return NextResponse.json({ error: "Permission denied." }, { status: 403 });
+      const employees = search.get("kind") === "employees";
+      const type = employees ? undefined : importAssetTypes.find(item => item === search.get("assetType"));
+      if (!type && !employees) return NextResponse.json({ error: "Choose an Asset Type from the import list." }, { status: 400 });
+      const catalog = assetImportCatalog(getDb(), companyId);
+      const workbook = await (type ? assetImportWorkbook(type, catalog) : employeeImportWorkbook(catalog.locations));
+      return new NextResponse(new Uint8Array(workbook), { headers: {
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="${type?.toLowerCase() || "employee"}-import-template.xlsx"`,
+        "Cache-Control": "private, no-store",
+      } });
     }
     const data = getAssetManagement(permission.user);
     if (format) {
@@ -82,7 +98,13 @@ export async function GET(request: Request) {
           { error: "Permission denied." },
           { status: 403 },
         );
-      const params = new URL(request.url).searchParams;
+      const params = search;
+      const hierarchy = data.referenceData.locationHierarchy || [];
+      const peopleRows = () => buildPeopleReportRows(
+        data.employees as unknown as PeopleReportEmployee[],
+        data.allocations as unknown as PeopleReportAllocation[],
+        hierarchy,
+      );
       const reportType = params.get("reportType") || "assets";
       if (reportType !== "assets" && reportType !== "people")
         return NextResponse.json({ error: "Choose Assets or People / users." }, { status: 400 });
@@ -94,22 +116,21 @@ export async function GET(request: Request) {
       if (reportType === "people") {
         if (format !== "xlsx" && format !== "pdf")
           return NextResponse.json({ error: "Choose Excel or PDF for the people report." }, { status: 400 });
-        const reportRows = buildPeopleReportRows(
-          data.employees as unknown as PeopleReportEmployee[],
-          data.allocations as unknown as PeopleReportAllocation[],
-          data.referenceData.locationHierarchy || [],
-        );
+        const reportRows = peopleRows();
         const filters: PeopleReportFilters = {
+          employmentType: params.get("employmentType") || "",
           region: params.get("region") || "",
-          country: params.get("country") || "",
+          country: peopleReportCountry(params.get("country") || ""),
           state: params.get("state") || "",
           location: params.get("location") || "",
           deviceStatus: params.get("deviceStatus") || "",
         };
-        const valid = (value: string, key: keyof PeopleReportFilters) =>
-          !value || (key === "deviceStatus"
-            ? value === "Assigned" || value === "Not assigned"
-            : reportRows.some((row) => row[key] === value));
+        const valid = (value: string, key: keyof PeopleReportFilters) => {
+          if (!value) return true;
+          if (key === "employmentType") return peopleReportEmploymentTypes.some(type => type === value);
+          if (key === "deviceStatus") return value === "Assigned" || value === "Not assigned";
+          return reportRows.some((row) => row[key] === value);
+        };
         if (!(Object.keys(filters) as Array<keyof PeopleReportFilters>).every((key) => valid(filters[key], key)))
           return NextResponse.json({ error: "Choose valid report filters." }, { status: 400 });
         const filteredRows = filterPeopleReport(reportRows, filters);
@@ -169,10 +190,13 @@ export async function GET(request: Request) {
         });
       }
       if (format === "summary-xlsx") {
-        const options = parseSummaryQuery(params);
+        const type = params.get("summaryType") || "assets";
+        if (type !== "assets" && type !== "people")
+          return NextResponse.json({ error: "Choose Assets or People / users for the summary report." }, { status: 400 });
+        const options = parseSummaryQuery(params, type);
         if (!options) return NextResponse.json({ error: "Choose valid summary report fields." }, { status: 400 });
-        const report = buildSummaryReport(data.assets, data.referenceData.locationHierarchy || [], options);
-        const workbook = await writeXlsxFile([{ sheet: "Summary", data: summarySheet(report, options) }]).toBuffer();
+        const report = type === "people" ? buildPeopleSummaryReport(peopleRows(), options) : buildSummaryReport(data.assets, hierarchy, options);
+        const workbook = await writeXlsxFile([{ sheet: "Summary", data: summarySheet(report, options, type) }]).toBuffer();
         return new NextResponse(new Uint8Array(workbook), {
           headers: {
             "cache-control": "private, no-store",
@@ -310,7 +334,19 @@ export async function GET(request: Request) {
         },
       );
     }
-    return NextResponse.json(data, { headers: { etag } });
+    // The revision counter does not cover every field of the permission-filtered response.
+    const body = JSON.stringify(data);
+    const actor = permission.user;
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify([actor.companyId, actor.id, actor.role]))
+      .update(body)
+      .digest("hex");
+    const etag = `W/"assets-${fingerprint}"`;
+    const headers = { etag, "Cache-Control": "private, no-store" };
+    if (request.headers.get("if-none-match") === etag) {
+      return new NextResponse(null, { status: 304, headers });
+    }
+    return new NextResponse(body, { headers: { ...headers, "Content-Type": "application/json" } });
   } catch (error) {
     return errorResponse(request, error, "Unable to load assets.");
   }

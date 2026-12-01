@@ -38,6 +38,7 @@ try {
   const now = new Date().toISOString();
   for (const [id, name] of [['current', 'Alex Morgan'], ['former', 'Priya Singh'], ['long', 'Christopher Alexander Montgomery']]) database.prepare("insert into asset_employees(id,company_id,employee_id,employment_type,full_name,status,created_by,updated_by,created_at,updated_at) values(?,?,?,'Full-time',?,'Active',?,?,?,?)").run(id, user.company_id, 'QA-P-' + id, name, user.id, user.id, now, now);
   for (const id of ['current', 'free', 'returned', 'long']) database.prepare("insert into assets(id,company_id,name,type,status,serial_number,asset_owner,health,created_by,created_at,updated_at) values(?,?,?,'Laptop','Available',?,?,'Good',?,?,?)").run('asset-' + id, user.company_id, 'QA-' + id.toUpperCase(), 'SERIAL-' + id.toUpperCase() + '-ONLY', 'QA Business Owner', user.id, now, now);
+  database.prepare("update assets set type='Desktop', place='Office' where id='asset-free'").run();
   const allocation = (id, asset, employee, assigned, returned = null) => database.prepare("insert into asset_allocations(id,company_id,employee_id,asset_id,assigned_at,condition_at_assignment,assigned_by,returned_at,condition_at_return,created_at,updated_at) values(?,?,?,?,?,'Good',?,?,'Good',?,?)").run(id, user.company_id, employee, 'asset-' + asset, assigned, user.id, returned, now, now);
   allocation('history-current', 'current', 'former', '2026-10-01', '2026-10-05');
   allocation('active-current', 'current', 'current', '2026-11-01');
@@ -49,6 +50,7 @@ try {
   const data = await (await get('/api/assets')).json();
   assert.equal(data.assets.length, 4); assert.equal(data.allocations.length, 4);
   assert.ok(data.assets.every(asset => asset.assetOwner === 'QA Business Owner'), 'Ownership API data remains unchanged');
+  assert.equal(data.assets.find(asset => asset.id === 'asset-free').place, 'Office');
   const csv = await (await get('/api/assets?format=csv')).text(); assert.ok(csv.includes('Asset Owner') && csv.includes('QA Business Owner'), 'Ownership export remains unchanged');
 
   const browser = await chromium.launch({ channel: 'msedge', headless: true });
@@ -59,7 +61,11 @@ try {
     const employeeHeader = page.getByRole('columnheader', { name: 'Employee', exact: true }); await employeeHeader.waitFor();
     assert.equal(await page.getByRole('columnheader', { name: 'Asset Owner', exact: true }).count(), 0);
     const table = employeeHeader.locator('xpath=ancestor::table');
-    const column = (await table.getByRole('columnheader').allTextContents()).indexOf('Employee');
+    const headers = await table.getByRole('columnheader').allTextContents();
+    const column = headers.indexOf('Employee');
+    assert.equal(headers.includes('Place'), false);
+    assert.equal(headers[column + 1], 'Storage');
+    assert.equal((await table.locator('tbody td').allTextContents()).includes('Office'), false);
     const check = async (tag, name) => assert.equal((await table.locator('tbody tr').filter({ has: page.getByRole('link', { name: new RegExp(tag) }) }).locator('td').nth(column).textContent()).trim(), name, tag);
     await check('QA-CURRENT', 'Alex Morgan'); await check('QA-LONG', 'Christopher Alexander Montgomery');
     await check('QA-FREE', 'Unassigned'); await check('QA-RETURNED', 'Unassigned');
@@ -67,7 +73,7 @@ try {
     const search = page.getByRole('textbox', { name: 'Search assets', exact: true });
     await search.fill('SERIAL-CURRENT-ONLY'); await page.waitForFunction(() => document.querySelectorAll('tbody tr').length === 1); await check('QA-CURRENT', 'Alex Morgan');
     await search.fill(''); await page.waitForFunction(() => document.querySelectorAll('tbody tr').length === 4);
-    const evidence = path.resolve('.agent-evidence/screenshots/asset-register-employee-20261125'); await mkdir(evidence, { recursive: true });
+    const evidence = path.resolve('.agent-evidence/screenshots/asset-register'); await mkdir(evidence, { recursive: true });
     for (const theme of ['dark', 'light']) for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]]) {
       await page.setViewportSize({ width, height }); await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
       await employeeHeader.scrollIntoViewIfNeeded(); await table.locator('..').screenshot({ path: path.join(evidence, `employee-table-${theme}-${width}.png`) });
@@ -77,7 +83,7 @@ try {
     assert.equal(await table.getByRole('button', { name: 'Edit', exact: true }).count(), 0, 'Read-only role remains unable to edit');
     assert.equal((await get('/api/assets?format=csv')).status, 403, 'Export permission remains enforced');
     assert.deepEqual(errors, [], 'No browser runtime errors');
-    console.log('PASS: active employee, returned-only/unassigned, reassignment history, serial search, ownership unchanged, company scope/read-only permissions and six responsive/theme screenshots.');
+    console.log('PASS: employee labels, serial search, Place omitted from mixed-device table, ownership unchanged, company scope/read-only permissions and six responsive/theme screenshots.');
   } finally { await browser.close(); }
 } finally {
   database?.close();

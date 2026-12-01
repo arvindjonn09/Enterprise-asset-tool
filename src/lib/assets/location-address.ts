@@ -47,7 +47,10 @@ const ukPostcode = /^[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}$/i;
 const inferFromCode: Record<string, RegExp> = {
   AU: /^\d{4}$/, CA: /^[A-Z]\d[A-Z] ?\d[A-Z]\d$/i, US: /^\d{5}(?:-\d{4})?$/,
 };
-const cityAreas: Record<string, string[]> = { AE: ["AJ", "AZ", "DU", "FU", "SH", "UQ"], DE: ["BE", "HB", "HH"], JP: ["13"] };
+// Areas named after their main city, so "Auckland 1010" fills both state and place.
+const cityAreas: Record<string, string[]> = {
+  AE: ["AJ", "AZ", "DU", "FU", "SH", "UQ"], DE: ["BE", "HB", "HH"], JP: ["13"], NZ: ["AUK", "GIS", "NSN", "WGN"],
+};
 
 function matchArea(text: string, country: (typeof countries)[number], allowCode: boolean) {
   return matchEnd(text, value => {

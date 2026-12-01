@@ -58,7 +58,7 @@ try {
     ['india-person', 'Full-time', 'Chennai', 'Active', '', ''],
     ['contractor', 'Contractor', 'Sydney', 'Active', '', ''],
     ['nz-person', 'Contractor', 'Sydney', 'Active', 'New Zealand', 'Auckland'],
-    ['unclassified-person', 'Full-time', 'No country office', 'Active', '', ''],
+    ['us-person', 'Full-time', 'Sydney', 'Active', 'United States', ''],
     ['inactive-person', 'Full-time', 'Sydney', 'Inactive', '', ''],
     ['temporary-person', 'Temporary employee', 'Sydney', 'Active', '', ''],
   ]) addPerson.run(id, company, id, type, 'Isolated employee', location, status, country, area, actor, actor, now, now);
@@ -113,21 +113,21 @@ try {
   assert.deepEqual(await page.getByRole('group', { name: 'Geographic filters' }).getByRole('combobox', { name: 'Region', exact: true }).locator('option').allTextContents(), ['All regions', 'APAC', 'EMEA', 'N-America', 'L-America']);
   assert.ok((await page.getByRole('group', { name: 'Geographic filters' }).getByRole('combobox', { name: 'Country', exact: true }).locator('option').allTextContents()).includes('Australia'), 'Canonical region retains countries from case/space variants');
   const workforce = page.locator('.eo-workforce');
-  await workforce.getByRole('group', { name: 'All people: 5 active employees', exact: true }).waitFor();
+  await workforce.getByRole('group', { name: 'All people: 4 active employees', exact: true }).waitFor();
   await workforce.locator('.eo-wf-main svg').scrollIntoViewIfNeeded();
   const initialChart = await workforce.locator('.eo-wf-main svg').boundingBox();
   await page.mouse.click(initialChart.x + initialChart.width * (156 + 78) / 312, initialChart.y + initialChart.height * (156 - 78) / 312);
-  await workforce.getByRole('group', { name: 'Full-time: 3 active employees', exact: true }).waitFor();
+  await workforce.getByRole('group', { name: 'Full-time: 2 active employees', exact: true }).waitFor();
   await workforce.getByRole('button', { name: 'All people', exact: true }).click();
   assert.ok((await page.getByRole('group', { name: 'Geographic filters' }).getByRole('combobox', { name: 'Country', exact: true }).locator('option').allTextContents()).includes('New Zealand'), 'User filters include imported corporate geography');
-  await workforce.getByRole('button', { name: /^Full-time: 3 active employees/ }).focus();
+  await workforce.getByRole('button', { name: /^Full-time: 2 active employees/ }).focus();
   await page.keyboard.press('Enter');
-  await workforce.getByRole('button', { name: /^Explore APAC: 3 active employees/ }).click();
-  await workforce.getByRole('img', { name: 'APAC countries: 3 active employees', exact: true }).waitFor();
-  await workforce.getByText('Unclassified', { exact: true }).waitFor();
+  await workforce.getByRole('button', { name: /^Explore APAC: 2 active employees/ }).click();
+  await workforce.getByRole('img', { name: 'APAC countries: 2 active employees', exact: true }).waitFor();
+  assert.equal(await workforce.getByText('United States', { exact: true }).count(), 0);
   await workforce.getByRole('button', { name: 'Close country breakdown' }).click();
-  await page.waitForFunction(() => document.activeElement.getAttribute('aria-label')?.startsWith('Explore APAC: 3'));
-  assert.match(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), /^Explore APAC: 3/);
+  await page.waitForFunction(() => document.activeElement.getAttribute('aria-label')?.startsWith('Explore APAC: 2'));
+  assert.match(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), /^Explore APAC: 2/);
   await workforce.getByRole('button', { name: 'All people', exact: true }).click();
   await workforce.getByRole('button', { name: /^Explore Contractor: 2 active employees/ }).click();
   await workforce.getByRole('button', { name: /^Explore APAC: 2 active employees/ }).click();
@@ -285,7 +285,9 @@ try {
   await page.getByRole('button', { name: /^Open onboarding/ }).waitFor();
   await page.goto(origin + '/overview?view=user&region=');
   await workforce.getByRole('button', { name: /^Explore Full-time: 3 active employees/ }).click();
-  await workforce.getByRole('button', { name: /^Explore APAC: 3 active employees/ }).click();
+  await workforce.getByRole('button', { name: /^Explore N-America: 1 active employees/ }).click();
+  await workforce.getByText('United States', { exact: true }).waitFor();
+  await workforce.getByRole('button', { name: /^Explore APAC: 2 active employees/ }).click();
   assert.ok((await page.getByRole('heading', { level: 1 }).boundingBox()).height < 40, 'All-regions controls leave room for a single-line greeting on desktop');
   await page.screenshot({ path: path.join(evidence, 'user-all-regions-1440.png'), fullPage: true });
   for (const [width, height] of [[1440, 900], [768, 1024], [375, 812]]) {

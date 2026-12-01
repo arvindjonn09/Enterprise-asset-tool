@@ -6,9 +6,10 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import Database from 'better-sqlite3';
 import { readSheet } from 'read-excel-file/node';
+import { strFromU8, unzipSync } from 'fflate';
 import writeXlsxFile from 'write-excel-file/node';
 import { chromium } from 'playwright';
-import { assetImportColumns, importAssetTypes } from '../src/lib/assets/import-templates.ts';
+import { assetImportColumns, columnsForAssetType, employeeImportColumns, importAssetTypes } from '../src/lib/assets/import-templates.ts';
 
 // Every business record below exists only in this newly created disposable database.
 const work = await mkdtemp(path.join(tmpdir(), 'laptop-dock-place-'));
@@ -50,6 +51,90 @@ try {
     const result = await post({ action: 'saveReference', ...input }); assert.equal(result.status, 201, JSON.stringify(result.body));
   }
   const base = { brand: 'QA brand', model: 'QA model', assetOwner: 'QA owner', location: 'QA location', condition: 'Good', status: 'Available', ownershipType: 'Company Owned', processor: 'i5', ram: '8 GB', storageKnown: true, storageDisks: [] };
+  for (const input of [{ type: 'brand', name: 'QA alternative' }, { type: 'model', name: 'QA alternative model', brand: 'QA alternative' }]) {
+    assert.equal((await post({ action: 'saveReference', ...input })).status, 201);
+  }
+  const templateUrl = '/api/assets?format=import-template&assetType=Laptop';
+  assert.equal((await fetch(origin + templateUrl)).status, 401);
+  const template = await get(templateUrl);
+  assert.match(template.headers.get('cache-control'), /\bprivate\b/);
+  assert.match(template.headers.get('cache-control'), /\bno-store\b/);
+  const workbook = Buffer.from(await template.arrayBuffer());
+  const zip = unzipSync(workbook);
+  const xml = strFromU8(zip['xl/worksheets/sheet1.xml']);
+  assert.match(xml, /<dataValidations count="9">/);
+  for (const letter of ['B', 'E', 'F', 'G', 'J', 'Q', 'R', 'S', 'X']) assert.match(xml, new RegExp(`sqref="${letter}2:${letter}1001"`));
+  assert.match(xml, /errorStyle="stop"/);
+  assert.match(xml, /<c r="H2" s="\d+"\s*\/>/);
+  assert.match(xml, /<c r="H1001" s="\d+"\s*\/>/);
+  assert.match(xml, /INDIRECT\("AssetModels"&amp;IFERROR\(MATCH/);
+  const names = strFromU8(zip['xl/workbook.xml']);
+  assert.equal([...names.matchAll(/<definedNames(?=[\s/>])/g)].length, 1, 'Excel permits one workbook-level named-range section');
+  const choices = await readSheet(workbook, 'Choices');
+  const namedChoices = name => {
+    const range = names.match(new RegExp(`<definedName name="${name}">'Choices'!\\$A\\$(\\d+):\\$A\\$(\\d+)</definedName>`));
+    assert.ok(range, `Defined choice range ${name}`);
+    return choices.slice(Number(range[1]) - 1, Number(range[2])).map(row => row[0]);
+  };
+  assert.deepEqual(namedChoices('AssetBrands'), ['QA alternative', 'QA brand']);
+  assert.deepEqual(namedChoices('AssetModels1'), ['QA alternative model']);
+  assert.deepEqual(namedChoices('AssetModels2'), ['QA model']);
+  assert.deepEqual(namedChoices('AssetCurrencies'), ['AUD', 'NZD', 'USD', 'INR', 'GBP', 'EUR', 'SGD', 'AED']);
+  assert.deepEqual(namedChoices('AssetStatuses'), ['Instock', 'Reserved', 'In Repair', 'Lost', 'Stolen', 'Decommissioned']);
+  assert.deepEqual(namedChoices('AssetConditions'), ['New', 'Good', 'Fair', 'Damaged', 'Unusable', 'Not working']);
+  assert.match(strFromU8(zip['xl/styles.xml']), /rgb="FF8DC7E8"/);
+  assert.deepEqual(choices[0].slice(2), ['Column', 'Required for new assets', 'What to enter']);
+  const fields = choices.slice(1, assetImportColumns.length + 1);
+  assert.deepEqual(fields.map(row => row[2]), assetImportColumns.map(column => column.header));
+  assert.ok(fields.every(row => typeof row[4] === 'string' && row[4].trim()), 'Every heading has entry instructions');
+  const help = fields.map(row => row[4]).join(' ');
+  for (const phrase of ['individual drives', 'drive list was verified', 'registered site', 'power adapter', 'current assignee']) assert.ok(help.includes(phrase));
+  assert.match((await readSheet(workbook, 'Instructions')).flat().join(' '), /on the Choices sheet/);
+  const headsetTemplateUrl = '/api/assets?format=import-template&assetType=Headset';
+  assert.equal((await fetch(origin + headsetTemplateUrl)).status, 401);
+  const headsetResponse = await get(headsetTemplateUrl);
+  assert.match(headsetResponse.headers.get('content-disposition'), /headset-import-template\.xlsx/);
+  const headsetWorkbook = Buffer.from(await headsetResponse.arrayBuffer());
+  assert.ok((await readSheet(headsetWorkbook, 'Choices')).some(row => row[0] === base.brand));
+  assert.doesNotMatch(strFromU8(unzipSync(headsetWorkbook)['xl/workbook.xml']), /StorageOptions/);
+  const employeeTemplateUrl = '/api/assets?format=import-template&kind=employees';
+  assert.equal((await fetch(origin + employeeTemplateUrl)).status, 401);
+  const employeeTemplate = await get(employeeTemplateUrl);
+  assert.match(employeeTemplate.headers.get('content-disposition'), /employee-import-template\.xlsx/);
+  assert.match(employeeTemplate.headers.get('cache-control'), /\bprivate\b/);
+  assert.match(employeeTemplate.headers.get('cache-control'), /\bno-store\b/);
+  const employeeWorkbook = Buffer.from(await employeeTemplate.arrayBuffer());
+  const employeeZip = unzipSync(employeeWorkbook);
+  const employeeXml = strFromU8(employeeZip['xl/worksheets/sheet1.xml']);
+  assert.match(employeeXml, /<dataValidations count="5">/);
+  for (const letter of ['C', 'D', 'I', 'J', 'K']) assert.match(employeeXml, new RegExp(`sqref="${letter}2:${letter}2001"`));
+  assert.match(employeeXml, /INDIRECT\("EmployeeStates"&amp;IFERROR\(MATCH\(\$K2,EmployeeCountries,0\),0\)\)/);
+  assert.match(employeeXml, /<c r="F2001" s="\d+"\s*\/>/);
+  const employeeChoices = await readSheet(employeeWorkbook, 'Choices');
+  const employeeNames = strFromU8(employeeZip['xl/workbook.xml']);
+  const employeeOptions = name => {
+    const range = employeeNames.match(new RegExp(`<definedName name="${name}">'Choices'!\\$A\\$(\\d+):\\$A\\$(\\d+)</definedName>`));
+    assert.ok(range, name);
+    return employeeChoices.slice(Number(range[1]) - 1, Number(range[2])).map(row => row[0]);
+  };
+  assert.deepEqual(employeeOptions('EmployeeStatuses'), ['Active', 'On Leave', 'Inactive']);
+  assert.deepEqual(employeeOptions('EmployeeClasses'), ['Full-time', 'Contractor', 'Temporary employee']);
+  assert.ok(employeeOptions('EmployeeLocations').includes('QA location'));
+  const countries = employeeOptions('EmployeeCountries');
+  assert.equal(countries.filter(country => country.toLowerCase() === 'india').length, 1);
+  assert.ok(employeeOptions(`EmployeeStates${countries.indexOf('India') + 1}`).includes('Tamil Nadu'));
+  assert.deepEqual((await readSheet(employeeWorkbook, 'Employees'))[0], employeeImportColumns.map(column => column.header));
+  for (const [field, value, label] of [['assetType', 'Other', 'Asset Type'], ['brand', 'Unknown', 'Brand'], ['model', 'QA alternative model', 'Model Number'], ['assetOwner', 'Unknown', 'Asset Owner'], ['location', 'Unknown', 'Location'], ['purchaseCurrency', 'XYZ', 'Purchase Currency'], ['storageKnown', 'yes', 'Storage Known']]) {
+    const row = { ...base, assetType: 'Laptop', serialNumber: 'QA-REJECTED', storageDisks: '[]', [field]: value };
+    const rejected = await post({ action: 'bulkImport', kind: 'assets', rows: [row], dryRun: false });
+    assert.equal(rejected.body.result.imported, 0);
+    assert.match(rejected.body.result.results[0].message, new RegExp(label));
+  }
+  assert.equal((await list()).length, 0);
+  const recipients = [{ employeeName: 'QA Recipient', email: 'receiver@example.test' }, { employeeName: 'QA Second Recipient', email: 'other@example.test' }];
+  const staff = await post({action: 'bulkImport', kind: 'employees', dryRun: false,
+    rows: recipients.map(recipient => ({ ...recipient, employeeStatus: 'Active', workLocation: base.location })) });
+  assert.equal(staff.body.result?.imported, 2, JSON.stringify(staff.body));
   const ids = {};
   for (const assetType of ['Laptop', 'Dock', 'Desktop', 'Monitor']) {
     const exempt = ['Laptop', 'Dock'].includes(assetType);
@@ -86,6 +171,69 @@ try {
       if (format === 'pdf') assert.ok(!buffer.toString('latin1').includes('Place:'), `${assetType} PDF omits Place`);
     }
   }
+  const importRows = async (rows, dryRun = false) => (await post({ action: 'bulkImport', kind: 'assets', assetType: 'Dock', rows, dryRun })).body.result;
+  const activeCount = () => database.prepare('select count(*) from asset_allocations where returned_at is null').pluck().get();
+  const current = { serialNumber: 'QA-Dock-IMPORT', employeeEmail: 'RECEIVER@EXAMPLE.TEST' };
+  database.prepare('update assets set barcode=? where serial_number=? collate nocase').run('QA-DOCK-ALTERNATE', current.serialNumber);
+  const newDevice = { ...base, storageDisks: '[]', serialNumber: 'QA-NEW-ASSIGNED', employeeEmail: recipients[0].email, status: 'Instock' };
+  const previewAssignment = await importRows([current, newDevice], true);
+  assert.equal(previewAssignment.update, 1, JSON.stringify(previewAssignment));
+  assert.equal(previewAssignment.create, 1, JSON.stringify(previewAssignment));
+  assert.match(previewAssignment.results[0].message, /QA Recipient/);
+  assert.equal(activeCount(), 0);
+  assert.ok(!(await list()).some(asset => asset.serialNumber === newDevice.serialNumber));
+  const rejected = await importRows([current, { ...newDevice, employeeEmail: 'unknown@example.test' }]);
+  assert.match(rejected.results[1].message, /Employee Email was not found/);
+  assert.equal(rejected.imported, 0);
+  assert.equal(activeCount(), 0, 'A failed row rolls back all assignments');
+  assert.match((await importRows([{ ...newDevice, status: 'Reserved' }])).results[0].message, /Use Instock/);
+  assert.match((await importRows([{ ...current, barcode: 'BAD-BARCODE' }])).results[0].message, /both match/);
+  assert.match((await importRows([current, { ...current, employeeEmail: recipients[1].email }])).results[1].message, /one assignment row per device/);
+  assert.match((await importRows([current, { barcode: 'QA-DOCK-ALTERNATE', employeeEmail: current.employeeEmail }])).results[1].message, /one assignment row per device/);
+  const userId = database.prepare("select id from users where email='place@example.test'").pluck().get();
+  database.prepare("update users set role='engineer' where id=?").run(userId);
+  assert.match((await importRows([current])).results[0].message, /permission to assign assets/);
+  database.prepare("update users set role='company_admin' where id=?").run(userId);
+  const stale = { ...current, employeeEmail: recipients[1].email };
+  assert.equal((await importRows([stale], true)).update, 1);
+  const assigned = await importRows([current, newDevice]);
+  assert.equal(assigned.imported, 2, JSON.stringify(assigned));
+  assert.equal(activeCount(), 2);
+  assert.equal((await list()).find(asset => asset.serialNumber === current.serialNumber.toUpperCase()).status, 'Assigned');
+  assert.match((await importRows([stale])).results[0].message, /already assigned to QA Recipient/);
+  assert.equal((await importRows([current])).skipped, 1);
+  assert.equal(activeCount(), 2);
+  const updateRows = async (rows, dryRun = true) => (await post({ action: 'bulkImport', kind: 'assets', assetType: 'Dock', mode: 'update', rows, dryRun })).body.result;
+  const changed = { ...current, ssd: '512 GB SSD', processor: '', description: 'Updated inventory details', status: 'Instock', location: 'Ignored during update', assetOwner: 'Ignored during update' };
+  const beforeUpdate = (await list()).find(asset => asset.serialNumber === current.serialNumber.toUpperCase());
+  const activeAssignee = () => database.prepare('select employee_id from asset_allocations where asset_id=? and returned_at is null').pluck().get(beforeUpdate.id);
+  const beforeAssignee = activeAssignee();
+  const updatePreview = await updateRows([changed]);
+  assert.equal(updatePreview.update, 1, JSON.stringify(updatePreview));
+  assert.ok(updatePreview.results[0].changes.some(change => change.field === 'Storage' && change.after === '512 GB SSD'));
+  assert.equal((await list()).find(asset => asset.id === beforeUpdate.id).ssd, beforeUpdate.ssd);
+  assert.match((await updateRows([{...changed, employeeEmail: recipients[1].email}])).results[0].message, /does not match the current assignment to QA Recipient/);
+  assert.match((await updateRows([{...changed, serialNumber: 'NO-SUCH-ASSET'}])).results[0].message, /not found in Assets/);
+  assert.match((await updateRows([changed], false)).results[0].message, /changed after preview/);
+  assert.match((await updateRows([changed, { barcode: 'QA-DOCK-ALTERNATE', description: 'Duplicate via barcode' }])).results[1].message, /one update row per device/);
+  const confirmed = { ...changed, __assetRevision: updatePreview.results[0].assetRevision };
+  assert.match((await updateRows([{ ...confirmed, ssd: '1 TB SSD' }], false)).results[0].message, /changed after preview/);
+  const blocked = await updateRows([confirmed, { ...newDevice, employeeEmail: recipients[1].email }], false);
+  assert.equal(blocked.imported, 0);
+  assert.equal((await list()).find(asset => asset.id === beforeUpdate.id).ssd, beforeUpdate.ssd, 'Any row error rolls back detail updates');
+  assert.equal((await updateRows([confirmed], false)).imported, 1);
+  const afterUpdate = (await list()).find(asset => asset.id === beforeUpdate.id);
+  assert.equal(afterUpdate.ssd, '512 GB SSD');
+  for (const field of ['processor', 'status', 'location', 'assetOwner', 'serialNumber', 'barcode', 'storageKnown']) assert.equal(afterUpdate[field], beforeUpdate[field], field);
+  assert.equal(activeAssignee(), beforeAssignee);
+  const audit = database.prepare("select new_values from asset_audit_logs where entity_id=? and reason='Bulk spreadsheet update'").pluck().get(beforeUpdate.id);
+  assert.equal(JSON.parse(audit).ssd, '512 GB SSD');
+  assert.equal(activeCount(), 2);
+  assert.equal((await updateRows([changed])).skipped, 1);
+  const staleUpdate = { ...changed, description: 'Stale update' };
+  const stalePreview = await updateRows([staleUpdate]);
+  database.prepare('update assets set version=version+1 where id=?').run(beforeUpdate.id);
+  assert.match((await updateRows([{ ...staleUpdate, __assetRevision: stalePreview.results[0].assetRevision }], false)).results[0].message, /changed after preview/);
   const mixed = await readSheet(Buffer.from(await (await get('/api/assets?format=xlsx')).arrayBuffer()));
   const placeColumn = mixed[0].indexOf('Place'); const typeColumn = mixed[0].indexOf('Asset Type');
   assert.ok(placeColumn >= 0);
@@ -108,10 +256,24 @@ try {
       for (const selected of ['Desktop', 'Laptop', 'Dock', 'Monitor']) { await dialog.locator('[name=assetType]').selectOption(selected); assert.equal(await dialog.locator('[name=place]').count(), ['Laptop', 'Dock'].includes(selected) ? 0 : 1, `${selected} form Place policy`); }
       await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     }
-    const evidence = path.resolve('.agent-evidence/screenshots/laptop-dock-place-20261118'); await mkdir(evidence, { recursive: true });
+    const evidence = path.resolve('.agent-evidence/screenshots', path.basename(work)); await mkdir(evidence, { recursive: true });
     for (const theme of ['dark', 'light']) for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]]) {
       await page.setViewportSize({ width, height }); await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
       await page.screenshot({ fullPage: true, path: path.join(evidence, `dock-detail-${theme}-${width}.png`) });
+    }
+    await page.goto(origin + '/employees');
+    await page.getByRole('button', { name: 'Bulk Import', exact: true }).click();
+    const employeeImport = page.getByRole('dialog');
+    const employeeDownloadEvent = page.waitForEvent('download');
+    await employeeImport.getByRole('link', { name: 'Download Excel template' }).click();
+    const employeeDownload = await employeeDownloadEvent;
+    assert.equal(employeeDownload.suggestedFilename(), 'employee-import-template.xlsx');
+    const [employeeHeaders, ...employeeEntries] = await readSheet(await employeeDownload.path(), 'Employees');
+    assert.deepEqual(employeeHeaders, employeeImportColumns.map(column => column.header));
+    assert.ok(employeeEntries.every(row => row.every(value => value == null || value === '')));
+    for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]]) {
+      await page.setViewportSize({ width, height });
+      await employeeImport.screenshot({ path: path.join(evidence, `employee-import-${width}.png`) });
     }
     await page.goto(origin + '/assets'); await page.getByRole('button', { name: 'Bulk Import', exact: true }).click();
     const headers = assetImportColumns.map(column => column.header);
@@ -124,11 +286,19 @@ try {
       await link.click();
       const download = await downloadEvent;
       assert.equal(download.suggestedFilename(), `${type.toLowerCase()}-import-template.xlsx`);
-      assert.deepEqual(await readSheet(await download.path(), 'Assets'), [headers]);
+      const downloadedPath = await download.path();
+      const [downloadHeaders, ...entries] = await readSheet(downloadedPath, 'Assets');
+      assert.deepEqual(downloadHeaders, columnsForAssetType(type).map(column => column.header));
+      assert.ok(entries.every(row => row.every(value => value == null || value === '')));
+      const downloadChoices = await readSheet(downloadedPath, 'Choices');
+      assert.deepEqual(downloadChoices.slice(0, 2).map(row => row[0]), ['Asset Type', type]);
+      assert.deepEqual(downloadChoices.slice(1).map(row => row[2]).filter(Boolean), downloadHeaders);
+      assert.ok(downloadChoices.some(row => row[0] === base.brand));
     }
+    await dialog.getByRole('button', { name: 'Dock', exact: true }).click();
     const before = (await list()).length;
-    const asset = { rowNumber: 9000, barcode: '000017', brand: base.brand, model: base.model,
-      location: base.location, status: 'Instock', purchaseDate: new Date('2026-03-18T00:00:00Z'),
+    const asset = { rowNumber: 9000, barcode: '000017', brand: base.brand, model: base.model, adapterSerialNumber: '000074', employeeEmail: recipients[1].email,
+      location: base.location, status: 'Instock', purchaseDate: new Date('2026-03-18T00:00:00Z'), purchaseCurrency: 'USD',
       notes: 'QA import note', place: 'Ignored for Dock' };
     const assetRow = assetImportColumns.map(({key}) => {
       const value = asset[key] ?? null;
@@ -138,6 +308,7 @@ try {
     await input.setInputFiles({ name: 'dock.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: xlsx });
     const confirm = dialog.getByRole('button', { name: 'Confirm Import (1)', exact: true });
     await confirm.waitFor();
+    await dialog.getByText(/assign it to QA Second Recipient/).waitFor();
     assert.equal(await dialog.getByRole('row').last().getByRole('cell').first().textContent(), '3');
     assert.equal((await list()).length, before, 'The preview does not add a record');
     await confirm.click();
@@ -145,8 +316,28 @@ try {
     const stored = (await list()).find(asset => asset.barcode === '000017');
     assert.equal(stored.place, '');
     assert.equal(stored.purchaseDate, '2026-03-18');
-    assert.equal(stored.notes, 'QA import note');
+    assert.equal(stored.purchaseCurrency, 'USD');
+    assert.equal(stored.status, 'Assigned');
+    assert.equal(stored.notes, 'QA import note\nAdapter serial number: 000074');
+    for (const type of ['Headset', 'Mouse']) {
+      await page.getByRole('button', { name: 'Bulk Import', exact: true }).click();
+      await dialog.getByRole('button', { name: type, exact: true }).click();
+      const accessory = { assetType: type, serialNumber: `QA-${type.toUpperCase()}`, brand: base.brand,
+        model: base.model, assetOwner: base.assetOwner, location: base.location, status: 'Instock', employeeEmail: recipients[0].email };
+      const buffer = await writeXlsxFile([{ sheet: 'Assets', data: [headers, assetImportColumns.map(({ key }) => accessory[key] ?? null)] }]).toBuffer();
+      await input.setInputFiles({ name: `${type.toLowerCase()}.xlsx`, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer });
+      await dialog.getByText(/Create device and assign it to QA Recipient/).waitFor();
+      await confirm.click();
+      await dialog.waitFor({ state: 'hidden' });
+      const imported = (await list()).find(asset => asset.serialNumber === accessory.serialNumber);
+      assert.equal(imported.assetType, type);
+      assert.equal(imported.status, 'Assigned');
+    }
     await page.getByRole('button', { name: 'Bulk Import', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Dock', exact: true }).click();
+    await input.setInputFiles({ name: 'already-assigned.csv', mimeType: 'text/csv', buffer: Buffer.from(`Barcode,Email,Employee Email\n000017,${recipients[1].email},${recipients[0].email}`) });
+    await dialog.getByText('This device is already assigned to QA Second Recipient.', { exact: true }).waitFor();
+    assert.ok(await dialog.getByRole('button', { name: 'Confirm Import (0)' }).isDisabled());
     await dialog.getByRole('button', { name: 'Monitor', exact: true }).click();
     await input.setInputFiles({ name: 'legacy.csv', mimeType: 'text/csv', buffer: Buffer.from(
       `Manufacturer Serial Number,Brand,Model,Location,Status\nQA-LEGACY,${base.brand},${base.model},${base.location},Instock`
@@ -156,13 +347,37 @@ try {
       await page.setViewportSize({ width, height });
       await page.screenshot({ path: path.join(work, `bulk-import-${width}.png`) });
     }
+    await dialog.getByLabel('Import mode').selectOption('update');
+    await dialog.getByRole('button', { name: 'Dock', exact: true }).click();
+    const updateWorkbook = async employeeEmail => {
+      const details = { barcode: '000017', ssd: '256 GB SSD', employeeEmail };
+      const buffer = await writeXlsxFile([{ sheet: 'Assets', data: [headers, assetImportColumns.map(({key}) => details[key] ?? null)] }]).toBuffer();
+      return { name: 'dock-update.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer };
+    };
+    await input.setInputFiles(await updateWorkbook(recipients[0].email));
+    await dialog.getByText(/does not match the current assignment to QA Second Recipient/).waitFor();
+    await input.setInputFiles(await updateWorkbook(recipients[1].email));
+    await dialog.getByRole('listitem').filter({ hasText: '256 GB SSD' }).waitFor();
+    for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]]) {
+      await page.setViewportSize({ width, height });
+      await page.screenshot({ path: path.join(work, `asset-update-preview-${width}.png`) });
+    }
+    await confirm.click();
+    await dialog.waitFor({ state: 'hidden' });
+    const updatedDock = (await list()).find(asset => asset.barcode === '000017');
+    assert.equal(updatedDock.ssd, '256 GB SSD');
+    assert.equal(updatedDock.status, 'Assigned');
+    assert.equal(updatedDock.storageKnown, stored.storageKnown);
     assert.deepEqual(errors, [], 'No browser runtime errors');
-    console.log('PASS: Laptop/Dock forms, five downloads, XLSX import with S.NO, legacy CSV preview, and browser screenshots.');
+    console.log('PASS: seven workbook downloads, Excel create and update flows, named assignment conflict, legacy CSV preview, and browser screenshots.');
   } finally { await browser.close(); }
   }
   const user = database.prepare("select id,role from users where email='place@example.test'").get();
   database.prepare("update users set role='financial' where id=?").run(user.id);
   assert.equal((await fetch(origin + '/api/assets', { headers: { cookie } })).status, 403, 'Financial role retains its existing asset-register restriction');
+  assert.equal((await fetch(origin + templateUrl, { headers: { cookie } })).status, 403, 'Catalogue workbook requires asset access');
+  assert.equal((await fetch(origin + headsetTemplateUrl, { headers: { cookie } })).status, 403, 'Headset workbook requires asset access');
+  assert.equal((await fetch(origin + employeeTemplateUrl, { headers: { cookie } })).status, 403, 'Employee workbook also requires asset access');
   for (const url of ['/api/reports/asset-costs', '/api/it-finance']) {
     const report = await (await get(url)).json();
     assert.ok(!/"place"\s*:/i.test(JSON.stringify(report)), `${url} does not expose Place`);

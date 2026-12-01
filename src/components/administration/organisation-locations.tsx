@@ -20,7 +20,7 @@ function LocationForm({ onSubmit, geography, details, hierarchy, onRemove }: {
   const initialRegion = geography?.region || "";
   const lastAddress = useRef(address.trim());
   const lastCountry = useRef(initialCountry);
-  const autofilled = useRef({ region: "", country: "", area: "", name: "" });
+  const autofilled = useRef({ region: "", country: "", area: "", name: "", link: "" });
   const [country, setCountry] = useState(initialCountry);
   const [hint, setHint] = useState("");
   const matchedCountry = locationCountry(country);
@@ -50,6 +50,11 @@ function LocationForm({ onSubmit, geography, details, hierarchy, onRemove }: {
         autofilled.current[key] = fields[key];
       }
     }
+    // Map search link from the typed address; never replaces a link the admin entered.
+    const link = form.elements.namedItem("link") as HTMLInputElement;
+    const searchLink = value.trim() ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(value.trim())}` : "";
+    const mapLink = searchLink.length <= link.maxLength ? searchLink : "";
+    if (!link.value || link.value === autofilled.current.link) link.value = autofilled.current.link = mapLink;
     lastCountry.current = countryInput.value;
     setCountry(countryInput.value);
     setHint(result?.country ? "Review the detected geography and complete any missing fields." : value.trim() ? "Enter the geography below or include the suburb, state and country in the address." : "");
@@ -78,7 +83,7 @@ function LocationForm({ onSubmit, geography, details, hierarchy, onRemove }: {
     onReset={() => {
       lastAddress.current = address.trim();
       lastCountry.current = initialCountry;
-      autofilled.current = { region: "", country: "", area: "", name: "" };
+      autofilled.current = { region: "", country: "", area: "", name: "", link: "" };
       setCountry(initialCountry);
       setHint("");
     }}
@@ -86,8 +91,13 @@ function LocationForm({ onSubmit, geography, details, hierarchy, onRemove }: {
     {!editing && <input name="type" type="hidden" value="location" />}
     <label>Postal / IT desk address<textarea name="address" maxLength={2000} defaultValue={address}
       placeholder="Building, street, suburb, state, postcode and country" aria-describedby={`${id}-hint`}
-      onBlur={event => { if (event.currentTarget.form) fillFromAddress(event.currentTarget.value, event.currentTarget.form); }} /></label>
-    <small id={`${id}-hint`} role="status">{hint || "Tab or click out of the address field to fill in the geography."}</small>
+      onBlur={event => { if (event.currentTarget.form) fillFromAddress(event.currentTarget.value, event.currentTarget.form); }}
+      onKeyDown={event => {
+        if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || !event.currentTarget.form) return;
+        event.preventDefault();
+        fillFromAddress(event.currentTarget.value, event.currentTarget.form);
+      }} /></label>
+    <small id={`${id}-hint`} role="status">{hint || "Press Enter or leave the address field to fill in the geography and map link. Shift+Enter adds a new line."}</small>
     <label>Region<select name="region" required defaultValue={initialRegion}>
       <option value="">Select region</option>
       {Object.entries(locationRegions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}

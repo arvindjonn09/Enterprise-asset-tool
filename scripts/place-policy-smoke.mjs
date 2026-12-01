@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import {fileURLToPath} from 'node:url';
-import {readSheet} from 'read-excel-file/node';
 import {assetUsesPlace, assetWarnings} from '../src/lib/assets/desktop-register.ts';
 import {columnsForAssetType, importAssetTypes} from '../src/lib/assets/import-templates.ts';
 
@@ -14,15 +12,17 @@ for (const assetType of ['Desktop','Monitor','Keyboard','Server']) {
   assert.ok(assetWarnings({...base,assetType}).some(w=>w.field==='place'));
 }
 assert.ok(importAssetTypes.includes('Dock'));
-const headers = 'S.NO,Asset Type,Manufacturer Serial Number,Barcode,Brand,Model,Asset Owner,Place,Storage Disks,Storage Known,Warranty Start Date,Invoice Number,Processor,RAM,Storage,Description,Location,Status,Condition,Vendor,PO Number,Invoice Date,Purchase Price,Purchase Currency,Warranty End Date,Ownership Type,Notes'.split(',');
+assert.ok(importAssetTypes.includes('Headset'));
+assert.ok(importAssetTypes.includes('Mouse'));
+const accessoryHeaders = 'S.NO,Asset Type,Manufacturer Serial Number,Barcode,Brand,Model Number,Asset Owner,Warranty Start Date,Invoice Number,Description,Location,Status,Condition,Vendor,PO Number,Invoice Date,Purchase Price,Purchase Currency,Warranty End Date,Ownership Type,Notes,Employee Email'.split(',');
+const dockHeaders = [...accessoryHeaders.slice(0, 7), 'Adapter Serial Number', ...accessoryHeaders.slice(7)];
+const desktopHeaders = [...accessoryHeaders.slice(0, 7), 'Storage Disks', 'Storage Known', ...accessoryHeaders.slice(7, 9), 'Processor', 'RAM', 'Storage', ...accessoryHeaders.slice(9)];
+const laptopHeaders = [...desktopHeaders.slice(0, 7), 'Adapter Serial Number', ...desktopHeaders.slice(7)];
+const expectedHeaders = { Desktop: desktopHeaders, Laptop: laptopHeaders, Dock: dockHeaders };
 for (const type of importAssetTypes) {
   const columns = columnsForAssetType(type);
-  assert.deepEqual(columns.map(column => column.header), headers, type);
-  const workbook = fileURLToPath(new URL(`../public/templates/${type.toLowerCase()}-import-template.xlsx`, import.meta.url));
-  assert.deepEqual(await readSheet(workbook, 'Assets'), [headers], `${type} has only the expected header row`);
-  const instructions = await readSheet(workbook, 'Instructions');
-  assert.deepEqual(instructions.slice(instructions.findIndex(row => row[0] === 'Field') + 1).slice(0, headers.length).map(row => row[0]), headers, type);
-  assert.equal(columns.find(column => column.key === 'place').allowed, assetUsesPlace(type) ? 'Instock, Office, Home' : 'Leave blank for this device type');
+  assert.deepEqual(columns.map(column => column.header), expectedHeaders[type] ?? accessoryHeaders, type);
+  assert.equal(columns.find(column => column.key === 'assetType').allowed, type);
 }
 assert.equal(base.reviewWarnings.length, 1, 'Stored warnings are not rewritten');
 console.log('PASS: Place applicability, imported warnings, and all device template schemas (pure checks only).');

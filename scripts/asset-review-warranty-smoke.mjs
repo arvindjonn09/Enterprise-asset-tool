@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { assetWarnings } from '../src/lib/assets/desktop-register.ts';
+import { assetWarnings, registeredAssetModelCheck } from '../src/lib/assets/desktop-register.ts';
 import { getWarrantyStatus, sydneyDate } from '../src/components/dashboard/warranty-summary.ts';
 
 const today = '2026-11-17';
@@ -21,4 +21,18 @@ const asset = { condition: 'Good', place: 'Office', assetOwner: '', storageKnown
 assert.deepEqual(assetWarnings(asset, true), [asset.reviewWarnings[1]]);
 assert.deepEqual(assetWarnings(asset, false), asset.reviewWarnings);
 assert.equal(asset.reviewWarnings.length, 2, 'Saved import warnings stay intact');
+const model = 'ThinkPad P14s Gen 6';
+const matches = registeredAssetModelCheck([
+  { brand: ' Lenovo ', model: `LENOVO  ThinkPad\u00a0P14s Gen 6` },
+  { brand: '', model: 'Lenovo Unbranded Model' },
+  { brand: '', model: 'Lenovo Lenovo Legacy Model' },
+]);
+assert.equal(matches('LENOVO', model), true);
+assert.equal(matches('Lenovo', `Lenovo ${model}`), true);
+assert.equal(matches('HP', model), false);
+assert.equal(matches('Lenovo', 'ThinkPad P14s Gen 5'), false);
+assert.equal(matches('Lenovo', 'Unbranded Model'), true);
+assert.equal(matches('HP', 'Unbranded Model'), false);
+assert.equal(matches('Lenovo', 'Lenovo Lenovo Legacy Model'), true);
+assert.equal(registeredAssetModelCheck([{ brand: 'Lenovo', model }])('Lenovo', `Lenovo ${model}`), true);
 console.log('PASS: model review and warranty boundaries (pure checks; no database or external calls).');

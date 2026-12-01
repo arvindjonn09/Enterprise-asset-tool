@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
 const compile = source => 'data:text/javascript;base64,' + Buffer.from(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText).toString('base64');
-const geography = compile(await readFile(new URL('../src/lib/dashboard/location-summary.ts', import.meta.url), 'utf8'));
+const geography = new URL('../src/lib/dashboard/location-summary.ts', import.meta.url).href;
 const source = (await readFile(new URL('../src/lib/dashboard/workforce-summary.ts', import.meta.url), 'utf8')).replace('"./location-summary"', JSON.stringify(geography));
 const { workforceSummary } = await import(compile(source));
 const scope = { region: '', country: '', area: '', site: '' };
@@ -30,4 +30,26 @@ assert.equal(workforceSummary(data, { ...scope, country: 'India' }).groups[1].co
 assert.equal(workforceSummary(data, { ...scope, region: 'EMEA', site: 'Sydney' }).total, 0);
 assert.equal(workforceSummary({ employees: [] }, scope).total, 0);
 assert.equal(workforceSummary(data, { ...scope, region: 'Missing' }).total, 0);
+const geographicData = { referenceData: { locationHierarchy: [
+  ...data.referenceData.locationHierarchy,
+  { location: 'Toronto', region: 'APAC', country: 'Canada', area: 'Ontario' },
+  { location: 'Legacy site', region: 'APAC', country: '', area: '' },
+] }, employees: [
+  employee('us', 'Full-time', 'Sydney', 'Active', { corpCountry: 'United States' }),
+  employee('ca', 'Full-time', 'Toronto'),
+  employee('ar', 'Full-time', '', 'Active', { corpCountry: 'Argentina' }),
+  employee('za', 'Contractor', 'Legacy site', 'Active', { corpCountry: 'South Africa' }),
+  employee('unknown', 'Contractor', 'Legacy site'),
+  employee('unmapped', 'Contractor', 'Unmapped site'),
+] };
+const regional = workforceSummary(geographicData, scope);
+assert.equal(regional.total, 6);
+assert.equal(workforceSummary(geographicData, { ...scope, region: 'APAC' }).total, 0);
+assert.equal(workforceSummary(geographicData, { ...scope, region: 'N-America', area: 'NSW' }).total, 0);
+assert.deepEqual(regional.groups[0].regions.find(row => row.label === 'N-America').countries, [
+  { label: 'Canada', count: 1 }, { label: 'United States', count: 1 },
+]);
+assert.deepEqual(regional.groups[0].regions.find(row => row.label === 'L-America').countries, [{ label: 'Argentina', count: 1 }]);
+assert.deepEqual(regional.groups[1].regions.find(row => row.label === 'EMEA').countries, [{ label: 'South Africa', count: 1 }]);
+assert.deepEqual(regional.groups[1].regions.find(row => row.label === 'Unclassified').countries, [{ label: 'Unclassified', count: 2 }]);
 console.log('PASS: active-only employment types, unique headcount, geography/corporate overrides, all filter levels, new/zero regions, unclassified countries and reconciled totals (memory only).');

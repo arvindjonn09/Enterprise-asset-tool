@@ -5,11 +5,11 @@ import { readFile } from "node:fs/promises";
 import ts from "typescript";
 import { buildApplicationExportSheets } from "../src/lib/reporting/application-export.ts";
 const toDataUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
-const locationSource = await readFile(new URL("../src/lib/dashboard/location-summary.ts", import.meta.url), "utf8");
-const locationCompiled = ts.transpileModule(locationSource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+const locationModuleUrl = new URL("../src/lib/dashboard/location-summary.ts", import.meta.url).href;
 const peopleSource = await readFile(new URL("../src/lib/reporting/people-report.ts", import.meta.url), "utf8");
 const peopleCompiled = ts.transpileModule(peopleSource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
-  .replace("@/lib/dashboard/location-summary", toDataUrl(locationCompiled));
+  .replace("@/lib/assets/location-address", new URL("../src/lib/assets/location-address.ts", import.meta.url).href)
+  .replace("@/lib/dashboard/location-summary", locationModuleUrl);
 const peopleModuleUrl = toDataUrl(peopleCompiled);
 const reportSource = await readFile(new URL("../src/lib/reporting/asset-report.ts", import.meta.url), "utf8");
 const reportCompiled = ts.transpileModule(reportSource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
@@ -22,7 +22,7 @@ const {
   createPeopleReportPdf,
   filterAssetReport,
 } = await import(`data:text/javascript;base64,${Buffer.from(reportCompiled).toString("base64")}`);
-const { buildPeopleReportRows, filterPeopleReport, peopleReportColumns, peopleReportValues } = await import(peopleModuleUrl);
+const { buildPeopleReportRows, filterPeopleReport, peopleReportColumns, peopleReportCountry, peopleReportValues } = await import(peopleModuleUrl);
 
 const base = {
   id: "asset_1",
@@ -58,8 +58,8 @@ assert.ok(assetReportColumns.includes("Storage"));
 
 const people = buildPeopleReportRows(
   [
-    { id: "person_1", employeeId: "E001", fullName: "Employee One", workEmail: "one@example.com", department: "IT", status: "Active", location: "Canberra", corpCountry: "", corpState: "" },
-    { id: "person_2", employeeId: "E002", fullName: "Employee Two", workEmail: "two@example.com", department: "Finance", status: "Inactive", location: "Toronto", corpCountry: "Canada", corpState: "Ontario" },
+    { id: "person_1", employeeId: "E001", fullName: "Employee One", workEmail: "one@example.com", department: "IT", status: "Active", employmentType: "Full-time", location: "Canberra", corpCountry: "", corpState: "" },
+    { id: "person_2", employeeId: "E002", fullName: "Employee Two", workEmail: "two@example.com", department: "Finance", status: "Inactive", employmentType: "Contractor", location: "Toronto", corpCountry: "Canada", corpState: "Ontario" },
   ],
   [
     { employeeId: "person_1", assetTag: "LAP-001", returnedAt: "" },
@@ -74,14 +74,31 @@ assert.equal(people.length, 2, "all employment statuses are included");
 assert.equal(people[0].deviceStatus, "Assigned");
 assert.equal(people[0].assignedDevices, "LAP-001");
 assert.equal(people[1].deviceStatus, "Not assigned", "returned allocations do not count as assigned");
-assert.deepEqual(filterPeopleReport(people, { region: "Americas", country: "Canada", state: "Ontario", location: "Toronto", deviceStatus: "Not assigned" }).map((row) => row.employeeId), ["E002"]);
-assert.deepEqual(peopleReportValues(people[0]), ["Employee One", "E001", "one@example.com", "IT", "Active", "Oceania", "Australia", "ACT", "Canberra", "Assigned", "LAP-001"]);
+const noPeopleFilters = { employmentType: "", region: "", country: "", state: "", location: "", deviceStatus: "" };
+assert.deepEqual(filterPeopleReport(people, { employmentType: "Contractor", region: "Americas", country: "Canada", state: "Ontario", location: "Toronto", deviceStatus: "Not assigned" }).map((row) => row.employeeId), ["E002"]);
+assert.deepEqual(filterPeopleReport(people, { ...noPeopleFilters, employmentType: "Full-time" }), [people[0]]);
+assert.deepEqual(filterPeopleReport(people, { ...noPeopleFilters, employmentType: "Full-time", country: "Canada" }), []);
+assert.deepEqual(peopleReportValues(people[0]), ["Employee One", "E001", "one@example.com", "IT", "Active", "Oceania", "Australia", "ACT", "Canberra", "Assigned", "LAP-001", "Full-time"]);
+assert.equal(peopleReportColumns.at(-1), "Employment type");
 assert.ok(peopleReportColumns.includes("Assigned devices"));
-const peoplePdf = createPeopleReportPdf(people, { region: "", country: "", state: "", location: "", deviceStatus: "" });
+const peoplePdf = createPeopleReportPdf(people, noPeopleFilters);
 assert.equal(peoplePdf.subarray(0, 8).toString(), "%PDF-1.4");
 assert.match(peoplePdf.toString(), /Employee Two/);
+assert.match(peoplePdf.toString(), /Employment type: Contractor \| Employment status: Inactive/);
 const peopleXlsx = await writeXlsxFile([ [...peopleReportColumns], ...people.map(peopleReportValues) ]).toBuffer();
 assert.equal(peopleXlsx.subarray(0, 2).toString(), "PK");
+
+const indiaRows = buildPeopleReportRows(
+  [{ id: "imported", corpCountry: "INDIA" }, { id: "site", location: "Chennai" }],
+  [],
+  [{ location: "Chennai", region: "APAC", country: "India", area: "Tamil Nadu" }],
+);
+assert.deepEqual([...new Set(indiaRows.map((row) => row.country))], ["India"]);
+for (const country of ["India", "INDIA", "IND"]) {
+  assert.deepEqual(filterPeopleReport(indiaRows, {
+    ...noPeopleFilters, region: "APAC", country: peopleReportCountry(country),
+  }), indiaRows);
+}
 
 const pdf = createAssetReportPdf(filtered, {
   location: "Canberra",
@@ -122,8 +139,8 @@ database.close();
 
 const summarySource = await readFile(new URL("../src/lib/reporting/summary-report.ts", import.meta.url), "utf8");
 const summaryCompiled = ts.transpileModule(summarySource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
-  .replace("@/lib/dashboard/location-summary", toDataUrl(locationCompiled));
-const { buildSummaryReport, parseSummaryQuery, summaryQuery, summarySheet } = await import(toDataUrl(summaryCompiled));
+  .replace("@/lib/dashboard/location-summary", locationModuleUrl);
+const { buildPeopleSummaryReport, buildSummaryReport, parseSummaryQuery, peopleSummaryFieldOptions, summaryQuery, summarySheet } = await import(toDataUrl(summaryCompiled));
 const summaryHierarchy = [{ location: "Chennai", region: "APAC", country: "India", area: "Tamil Nadu" }];
 const summaryAssets = [
   { assetType: "Laptop", status: "Assigned", location: "Chennai" },
@@ -163,5 +180,15 @@ assert.deepEqual(sheet[3], [1, "All", 2, 1, 1, 1, 5]);
 assert.equal(sheet[4].length, sheet[2].length);
 const summaryXlsx = await writeXlsxFile([{ sheet: "Summary", data: summarySheet(summary, summaryOptions) }]).toBuffer();
 assert.equal(summaryXlsx.subarray(0, 2).toString(), "PK");
+const peoplePivotOptions = { rows: ["employmentType"], columns: ["region"], filters: {} };
+const peopleQuery = summaryQuery(peoplePivotOptions, "people");
+assert.deepEqual(parseSummaryQuery(peopleQuery, "people"), peoplePivotOptions);
+assert.equal(parseSummaryQuery(peopleQuery), null);
+assert.equal(parseSummaryQuery(new URLSearchParams("rows=assetType"), "people"), null);
+const peoplePivot = buildPeopleSummaryReport(people, peoplePivotOptions);
+assert.deepEqual(peoplePivot.rows.map(row => [row.labels[0], row.total]), [["Contractor", 1], ["Full-time", 1]]);
+assert.equal(peoplePivot.total, 2);
+assert.deepEqual(peopleSummaryFieldOptions(people, { region: ["Americas"] }).employmentType, ["Contractor"]);
+assert.deepEqual(summarySheet(peoplePivot, peoplePivotOptions, "people")[2].map(cell => cell.value), ["S.No", "Employment type", "Americas", "Oceania", "Total"]);
 
 console.log("Asset, people, and summary report filters, Excel exports, and PDF exports passed.");

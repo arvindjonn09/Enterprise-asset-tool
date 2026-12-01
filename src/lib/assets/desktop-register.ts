@@ -14,6 +14,26 @@ export function hardwareLabel(brand: string, model: string) {
   return model.toLowerCase().startsWith(`${brand.toLowerCase()} `) ? model : [brand,model].filter(Boolean).join(" ");
 }
 
+export function registeredAssetModelCheck(catalog: { brand: string; model: string }[]) {
+  const normalize = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
+  const withoutBrand = (brand: string, model: string) =>
+    brand && model.startsWith(`${brand} `) ? model.slice(brand.length + 1) : model;
+  const key = (brand: string, model: string) => JSON.stringify([brand, model]);
+  const registered = new Set(catalog.map(item => {
+    const brand = normalize(item.brand);
+    return key(brand, withoutBrand(brand, normalize(item.model)));
+  }));
+  return (assetBrand: string, assetModel: string) => {
+    const brand = normalize(assetBrand);
+    const name = normalize(assetModel);
+    const model = withoutBrand(brand, name);
+    return Boolean(model) && (
+      registered.has(key(brand, model)) || registered.has(key("", model)) ||
+      registered.has(key("", hardwareLabel(brand, name)))
+    );
+  };
+}
+
 export function yearsOld(start: string, today = new Date(), timezone = "Australia/Sydney") {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return "Unknown";
   const parsed = new Date(`${start}T00:00:00Z`);

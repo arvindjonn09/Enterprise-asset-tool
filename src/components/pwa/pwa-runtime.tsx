@@ -6,7 +6,8 @@ import { AppUpdatePrompt } from "./app-update-prompt";
 export async function clearOfflineCache() {
   if (!("caches" in window)) return;
   const names = await caches.keys();
-  await Promise.all(names.filter((name) => name.startsWith("asset-management-") || name.startsWith("assethalo-")).map((name) => caches.delete(name)));
+  const legacy = names.filter((name) => !name.startsWith("asset-management-static-") && (name.startsWith("asset-management-") || name.startsWith("assethalo-")));
+  await Promise.all(legacy.map((name) => caches.delete(name)));
 }
 
 export function PwaRuntime() {
@@ -30,14 +31,11 @@ export function PwaRuntime() {
 
     const relatedApps = (navigator as Navigator & { getInstalledRelatedApps?: () => Promise<Array<{ platform: string; id?: string }>> }).getInstalledRelatedApps;
     if (relatedApps) void relatedApps.call(navigator).then((apps) => {
-      if (apps.some((app) => app.platform === "play")) document.documentElement.dataset.nativeInstalled = "true";
+      if (apps.some((app) => app.platform === "play" && (!process.env.NEXT_PUBLIC_ANDROID_PACKAGE_NAME || app.id === process.env.NEXT_PUBLIC_ANDROID_PACKAGE_NAME))) document.documentElement.dataset.nativeInstalled = "true";
     }).catch(() => undefined);
 
     if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" })
-      .then(async (registration) => {
-        await navigator.serviceWorker.ready;
-        registration.active?.postMessage({ type: "CACHE_URLS", urls: [window.location.pathname + window.location.search] });
-      }).catch(() => undefined);
+      .catch(() => undefined);
     return () => {
       document.removeEventListener("click", keepInApp, true);
       window.removeEventListener("online", online);

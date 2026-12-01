@@ -1,6 +1,7 @@
 import { geographyFor, type Geography } from "@/lib/dashboard/location-summary";
+import type { PeopleReportRow } from "./people-report";
 
-// Pivot ("summary") report: count assets grouped by row fields and split by column fields.
+// Count records grouped by row fields and split by column fields.
 // Shared by the Reports page preview and the summary-xlsx export so both always match.
 export const summaryFields = {
   region: "Region",
@@ -13,9 +14,15 @@ export const summaryFields = {
   brand: "Brand",
   model: "Model",
   condition: "Condition",
+  employmentType: "Employment type",
 } as const;
 export type SummaryField = keyof typeof summaryFields;
-export const summaryFieldKeys = Object.keys(summaryFields) as SummaryField[];
+export type SummaryType = "assets" | "people";
+const summaryFieldKeys = Object.keys(summaryFields) as SummaryField[];
+const assetFields = summaryFieldKeys.filter(field => field !== "employmentType");
+const peopleFields: SummaryField[] = ["region", "country", "state", "place", "employmentType"];
+export const summaryFieldsFor = (type: SummaryType) => type === "people" ? peopleFields : assetFields;
+type SummaryValues = Partial<Record<SummaryField, string>>;
 
 export type SummaryAsset = { assetType: string; status: string; location: string; brand?: string; model?: string; condition?: string };
 export type SummaryOptions = { rows: SummaryField[]; columns: SummaryField[]; filters: Partial<Record<SummaryField, string[]>> };
@@ -38,7 +45,7 @@ export function statusGroup(status: string) {
   return "Other (repair, reserved, lost)";
 }
 
-export function summaryValues(asset: SummaryAsset, hierarchy: Geography[]): Record<SummaryField, string> {
+function summaryValues(asset: SummaryAsset, hierarchy: Geography[]) {
   const geo = geographyFor(asset.location, hierarchy);
   return {
     region: geo.region || "Unclassified",
@@ -54,30 +61,50 @@ export function summaryValues(asset: SummaryAsset, hierarchy: Geography[]): Reco
   };
 }
 
+const peopleValues = (row: PeopleReportRow) => ({
+  region: row.region, country: row.country, state: row.state, place: row.location, employmentType: row.employmentType,
+});
+
 /** Filter choices per field, narrowed by every *other* active filter (Country=Australia → only Australian states). Selected values stay listed. */
 export function summaryFieldOptions(assets: SummaryAsset[], hierarchy: Geography[], filters: SummaryOptions["filters"] = {}) {
+  return fieldOptions(assets.map(asset => summaryValues(asset, hierarchy)), assetFields, filters);
+}
+
+export function peopleSummaryFieldOptions(people: PeopleReportRow[], filters: SummaryOptions["filters"] = {}) {
+  return fieldOptions(people.map(peopleValues), peopleFields, filters);
+}
+
+const summaryValue = (values: SummaryValues, field: SummaryField) => values[field] ?? "Not recorded";
+
+function fieldOptions(records: SummaryValues[], fields: SummaryField[], filters: SummaryOptions["filters"]) {
   const active = Object.entries(filters).filter(([, values]) => values?.length) as Array<[SummaryField, string[]]>;
-  const options = Object.fromEntries(summaryFieldKeys.map((field) => [field, new Set<string>(filters[field] || [])])) as Record<SummaryField, Set<string>>;
-  for (const asset of assets) {
-    const values = summaryValues(asset, hierarchy);
-    const failed = active.filter(([field, allowed]) => !allowed.includes(values[field]));
+  const options = Object.fromEntries(fields.map((field) => [field, new Set<string>(filters[field] || [])])) as Record<SummaryField, Set<string>>;
+  for (const values of records) {
+    const failed = active.filter(([field, allowed]) => !allowed.includes(summaryValue(values, field)));
     if (failed.length > 1) continue;
-    for (const field of summaryFieldKeys) if (!failed.length || failed[0][0] === field) options[field].add(values[field]);
+    for (const field of fields) if (!failed.length || failed[0][0] === field) options[field].add(summaryValue(values, field));
   }
-  return Object.fromEntries(summaryFieldKeys.map((field) => [field, [...options[field]].sort((a, b) => a.localeCompare(b))])) as Record<SummaryField, string[]>;
+  return Object.fromEntries(fields.map((field) => [field, [...options[field]].sort((a, b) => a.localeCompare(b))])) as Partial<Record<SummaryField, string[]>>;
 }
 
 const compareLabels = (a: string[], b: string[]) => a.reduce((result, value, index) => result || value.localeCompare(b[index]), 0);
 
 export function buildSummaryReport(assets: SummaryAsset[], hierarchy: Geography[], options: SummaryOptions): SummaryReport {
+  return buildPivot(assets.map(asset => summaryValues(asset, hierarchy)), options);
+}
+
+export function buildPeopleSummaryReport(people: PeopleReportRow[], options: SummaryOptions): SummaryReport {
+  return buildPivot(people.map(peopleValues), options);
+}
+
+function buildPivot(records: SummaryValues[], options: SummaryOptions): SummaryReport {
   const filters = Object.entries(options.filters).filter(([, values]) => values?.length) as Array<[SummaryField, string[]]>;
   const rowMap = new Map<string, { labels: string[]; counts: Map<string, number>; total: number }>();
   const columnMap = new Map<string, string[]>();
-  for (const asset of assets) {
-    const values = summaryValues(asset, hierarchy);
-    if (!filters.every(([field, allowed]) => allowed.includes(values[field]))) continue;
-    const labels = options.rows.map((field) => values[field]);
-    const columnLabels = options.columns.map((field) => values[field]);
+  for (const values of records) {
+    if (!filters.every(([field, allowed]) => allowed.includes(summaryValue(values, field)))) continue;
+    const labels = options.rows.map((field) => summaryValue(values, field));
+    const columnLabels = options.columns.map((field) => summaryValue(values, field));
     const rowKey = JSON.stringify(labels), columnKey = JSON.stringify(columnLabels);
     columnMap.set(columnKey, columnLabels);
     const row = rowMap.get(rowKey) || { labels, counts: new Map<string, number>(), total: 0 };
@@ -97,36 +124,39 @@ export function buildSummaryReport(assets: SummaryAsset[], hierarchy: Geography[
   };
 }
 
-export function summaryQuery(options: SummaryOptions) {
+export function summaryQuery(options: SummaryOptions, type: SummaryType = "assets") {
   const query = new URLSearchParams({ format: "summary-xlsx", rows: options.rows.join(","), columns: options.columns.join(",") });
+  if (type === "people") query.set("summaryType", type);
   for (const [field, values] of Object.entries(options.filters)) for (const value of values || []) query.append(`f_${field}`, value);
   return query;
 }
 
 /** Parses summaryQuery() output; returns null for unknown, duplicated, or too many fields. */
-export function parseSummaryQuery(params: URLSearchParams): SummaryOptions | null {
+export function parseSummaryQuery(params: URLSearchParams, type: SummaryType = "assets"): SummaryOptions | null {
   const list = (name: string) => (params.get(name) || "").split(",").filter(Boolean);
   const rows = list("rows"), columns = list("columns"), used = [...rows, ...columns];
+  const fields = summaryFieldsFor(type);
   if (rows.length > LIMIT.rows || columns.length > LIMIT.columns || new Set(used).size !== used.length
-    || !used.every((field) => Object.hasOwn(summaryFields, field))) return null;
-  const filters = Object.fromEntries(summaryFieldKeys.map((field) => [field, params.getAll(`f_${field}`)]).filter(([, values]) => values.length));
+    || !used.every((field) => fields.includes(field as SummaryField))
+    || summaryFieldKeys.some(field => !fields.includes(field) && params.has(`f_${field}`))) return null;
+  const filters = Object.fromEntries(fields.map((field) => [field, params.getAll(`f_${field}`)]).filter(([, values]) => values.length));
   return { rows: rows as SummaryField[], columns: columns as SummaryField[], filters };
 }
 
-export function summaryFilterText(options: SummaryOptions) {
+export function summaryFilterText(options: SummaryOptions, type: SummaryType = "assets") {
   const parts = Object.entries(options.filters).filter(([, values]) => values?.length)
     .map(([field, values]) => `${summaryFields[field as SummaryField]}: ${values!.join(", ")}`);
-  return parts.length ? parts.join("; ") : "All assets";
+  return parts.length ? parts.join("; ") : type === "people" ? "All people" : "All assets";
 }
 
 /** Sheet rows for write-excel-file: filter line, blank line, header, body, totals. */
-export function summarySheet(report: SummaryReport, options: SummaryOptions) {
+export function summarySheet(report: SummaryReport, options: SummaryOptions, type: SummaryType = "assets") {
   const bold = (value: string | number) => ({ value, fontWeight: "bold" as const });
   const pad = Math.max(report.rowHeaders.length, 1);
   return [
-    [bold("Filters"), summaryFilterText(options)],
+    [bold("Filters"), summaryFilterText(options, type)],
     [],
-    ["S.No", ...(report.rowHeaders.length ? report.rowHeaders : ["Assets"]), ...report.columnHeaders, "Total"].map(bold),
+    ["S.No", ...(report.rowHeaders.length ? report.rowHeaders : [type === "people" ? "People" : "Assets"]), ...report.columnHeaders, "Total"].map(bold),
     ...report.rows.map((row, index) => [index + 1, ...(row.labels.length ? row.labels : ["All"]), ...row.counts, row.total]),
     [bold("Total"), ...Array(pad).fill(""), ...report.columnTotals.map(bold), bold(report.total)],
   ];

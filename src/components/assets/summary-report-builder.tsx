@@ -3,9 +3,10 @@
 import { useMemo, useState, type DragEvent } from "react";
 import { Download, GripVertical, X } from "lucide-react";
 import type { Geography } from "@/lib/dashboard/location-summary";
+import type { PeopleReportRow } from "@/lib/reporting/people-report";
 import {
-  buildSummaryReport, summaryFieldKeys, summaryFieldOptions, summaryFields, summaryLimits, summaryQuery,
-  type SummaryAsset, type SummaryField, type SummaryOptions,
+  buildPeopleSummaryReport, buildSummaryReport, peopleSummaryFieldOptions, summaryFieldsFor, summaryFieldOptions, summaryFields, summaryLimits, summaryQuery,
+  type SummaryAsset, type SummaryField, type SummaryOptions, type SummaryType,
 } from "@/lib/reporting/summary-report";
 
 type Zone = "rows" | "columns";
@@ -15,17 +16,30 @@ const presets: Array<{ label: string; options: SummaryOptions }> = [
   { label: "Laptops by country, state, place", options: { rows: ["country", "state", "place"], columns: ["statusGroup"], filters: { assetType: ["Laptop"] } } },
   { label: "Totals by region & asset type", options: { rows: ["region", "assetType"], columns: [], filters: {} } },
 ];
+const peoplePresets: typeof presets = [
+  { label: "People by region", options: { rows: ["region"], columns: [], filters: {} } },
+  { label: "People by employment type", options: { rows: ["employmentType"], columns: ["region"], filters: {} } },
+];
 
-export function SummaryReportBuilder({ assets, locationHierarchy, canExport }: {
+export function SummaryReportBuilder({ assets, peopleRows, type, locationHierarchy, canExport }: {
   assets: SummaryAsset[];
+  peopleRows: PeopleReportRow[];
+  type: SummaryType;
   locationHierarchy: Geography[];
   canExport: boolean;
 }) {
-  const [options, setOptions] = useState<SummaryOptions>(presets[0].options);
+  const [configurations, setConfigurations] = useState({ assets: presets[0].options, people: peoplePresets[0].options });
+  const options = configurations[type];
+  const setOptions = (update: (current: SummaryOptions) => SummaryOptions) =>
+    setConfigurations(current => ({ ...current, [type]: update(current[type]) }));
   const [dragging, setDragging] = useState<SummaryField | null>(null);
-  const fieldOptions = useMemo(() => summaryFieldOptions(assets, locationHierarchy, options.filters), [assets, locationHierarchy, options.filters]);
-  const report = useMemo(() => buildSummaryReport(assets, locationHierarchy, options), [assets, locationHierarchy, options]);
-  const unused = summaryFieldKeys.filter((field) => !options.rows.includes(field) && !options.columns.includes(field));
+  const isPeople = type === "people";
+  const fields = summaryFieldsFor(type);
+  const fieldOptions = useMemo(() => isPeople ? peopleSummaryFieldOptions(peopleRows, options.filters)
+    : summaryFieldOptions(assets, locationHierarchy, options.filters), [isPeople, peopleRows, assets, locationHierarchy, options.filters]);
+  const report = useMemo(() => isPeople ? buildPeopleSummaryReport(peopleRows, options)
+    : buildSummaryReport(assets, locationHierarchy, options), [isPeople, peopleRows, assets, locationHierarchy, options]);
+  const unused = fields.filter((field) => !options.rows.includes(field) && !options.columns.includes(field));
   const activeFilters = Object.values(options.filters).filter((values) => values?.length).length;
 
   const place = (field: SummaryField, zone: Zone | null) => setOptions((current) => {
@@ -46,19 +60,19 @@ export function SummaryReportBuilder({ assets, locationHierarchy, canExport }: {
   });
   // Presets name values like "Laptop"; map them to this company's spelling ("Laptops", "laptop"). No match keeps the value, so the preview shows "No assets match".
   const applyPreset = (preset: SummaryOptions) => {
-    const allOptions = summaryFieldOptions(assets, locationHierarchy);
-    setOptions({
-    ...preset,
-    filters: Object.fromEntries(Object.entries(preset.filters).map(([field, values]) => {
-      const matches = allOptions[field as SummaryField].filter((option) => values!.some((value) => option.toLowerCase().startsWith(value.toLowerCase())));
-      return [field, matches.length ? matches : values!];
-    })),
-    });
+    const allOptions = isPeople ? peopleSummaryFieldOptions(peopleRows) : summaryFieldOptions(assets, locationHierarchy);
+    setOptions(() => ({
+      ...preset,
+      filters: Object.fromEntries(Object.entries(preset.filters).map(([field, values]) => {
+        const matches = (allOptions[field as SummaryField] || []).filter((option) => values!.some((value) => option.toLowerCase().startsWith(value.toLowerCase())));
+        return [field, matches.length ? matches : values!];
+      })),
+    }));
   };
   const drop = (zone: Zone | null) => (event: DragEvent) => {
     event.preventDefault();
     const field = event.dataTransfer.getData("text/plain") as SummaryField;
-    if (Object.hasOwn(summaryFields, field)) place(field, zone);
+    if (fields.includes(field)) place(field, zone);
     setDragging(null);
   };
   const dropTarget = (zone: Zone | null) => ({
@@ -91,7 +105,7 @@ export function SummaryReportBuilder({ assets, locationHierarchy, canExport }: {
 
       <div className="summary-presets" role="group" aria-label="Quick start">
         <span>Quick start:</span>
-        {presets.map((preset) => <button key={preset.label} type="button" className="button" onClick={() => applyPreset(preset.options)}>{preset.label}</button>)}
+        {(isPeople ? peoplePresets : presets).map((preset) => <button key={preset.label} type="button" className="button" onClick={() => applyPreset(preset.options)}>{preset.label}</button>)}
       </div>
 
       <div className="summary-zones">
@@ -112,19 +126,20 @@ export function SummaryReportBuilder({ assets, locationHierarchy, canExport }: {
       <div className="summary-filters">
         <h3>Filters {activeFilters ? <button type="button" className="table-action" onClick={() => setOptions((current) => ({ ...current, filters: {} }))}>Clear all</button> : null}</h3>
         <div>
-          {summaryFieldKeys.map((field) => {
+          {fields.map((field) => {
             const selected = options.filters[field] || [];
+            const values = fieldOptions[field] || [];
             return (
               <details key={field}>
                 <summary>{summaryFields[field]}: <strong>{selected.length ? `${selected.length} selected` : "All"}</strong></summary>
                 <div role="group" aria-label={`${summaryFields[field]} filter`}>
-                  {fieldOptions[field].map((value) => (
+                  {values.map((value) => (
                     <label key={value}>
                       <input type="checkbox" checked={selected.includes(value)} onChange={() => toggleFilter(field, value)} />
                       {value}
                     </label>
                   ))}
-                  {!fieldOptions[field].length && <small>No values recorded.</small>}
+                  {!values.length && <small>No values recorded.</small>}
                 </div>
               </details>
             );
@@ -134,11 +149,11 @@ export function SummaryReportBuilder({ assets, locationHierarchy, canExport }: {
 
       <div className="summary-result-head">
         <p aria-live="polite">
-          <strong>{report.total}</strong> assets in {report.rows.length} rows
+          <strong>{report.total}</strong> {isPeople ? "people" : "assets"} in {report.rows.length} rows
           {options.rows.length + options.columns.length ? ` · Rows: ${options.rows.map((field) => summaryFields[field]).join(", ") || "none"}; Columns: ${options.columns.map((field) => summaryFields[field]).join(", ") || "none"}` : ""}
         </p>
         {canExport
-          ? <a className="button primary" href={`/api/assets?${summaryQuery(options)}`} download><Download size={16} />Download Excel</a>
+          ? <a className="button primary" href={`/api/assets?${summaryQuery(options, type)}`} download><Download size={16} />Download Excel</a>
           : <span className="error">You do not have permission to export reports.</span>}
       </div>
 
@@ -148,7 +163,7 @@ export function SummaryReportBuilder({ assets, locationHierarchy, canExport }: {
             <thead>
               <tr>
                 <th scope="col">S.No</th>
-                {(report.rowHeaders.length ? report.rowHeaders : ["Assets"]).map((header) => <th key={header} scope="col">{header}</th>)}
+                {(report.rowHeaders.length ? report.rowHeaders : [isPeople ? "People" : "Assets"]).map((header) => <th key={header} scope="col">{header}</th>)}
                 {report.columnHeaders.map((header) => <th key={header} scope="col" className="num">{header}</th>)}
                 <th scope="col" className="num">Total</th>
               </tr>
@@ -173,7 +188,7 @@ export function SummaryReportBuilder({ assets, locationHierarchy, canExport }: {
           </table>
           {report.rows.length > PREVIEW_ROWS && <p className="activity-limit">Showing the first {PREVIEW_ROWS} of {report.rows.length} rows. The Excel download has all rows.</p>}
         </div>
-      ) : <p className="detail-empty">No assets match these filters.</p>}
+      ) : <p className="detail-empty">{isPeople ? "No people match these filters." : "No assets match these filters."}</p>}
     </section>
   );
 }

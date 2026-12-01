@@ -6,6 +6,7 @@
       "dom.iterable",
       "esnext"
     ],
+    "allowImportingTsExtensions": true,
     "allowJs": true,
     "skipLibCheck": true,
     "strict": true,
@@ -53,7 +54,23 @@
     ".next-laptop-dock-place-ak19zG/types/**/*.ts",
     ".next-laptop-dock-place-ak19zG/dev/types/**/*.ts",
     ".next-location-asset-types-IGixXb/types/**/*.ts",
-    ".next-location-asset-types-IGixXb/dev/types/**/*.ts"
+    ".next-location-asset-types-IGixXb/dev/types/**/*.ts",
+    ".next-location-address-ui-zK84bm/types/**/*.ts",
+    ".next-location-address-ui-zK84bm/dev/types/**/*.ts",
+    ".next-laptop-dock-place-jr65wW/types/**/*.ts",
+    ".next-laptop-dock-place-jr65wW/dev/types/**/*.ts",
+    ".next-asset-model-warranty-8c7Ng4/types/**/*.ts",
+    ".next-asset-model-warranty-8c7Ng4/dev/types/**/*.ts",
+    ".next-asset-register-employee-zYeePD/types/**/*.ts",
+    ".next-asset-register-employee-zYeePD/dev/types/**/*.ts",
+    ".next-laptop-test/types/**/*.ts",
+    ".next-laptop-test/dev/types/**/*.ts",
+    ".next-asset-register-employee-8rrhym/types/**/*.ts",
+    ".next-asset-register-employee-8rrhym/dev/types/**/*.ts",
+    ".next-asset-register-employee-FhJmZd/types/**/*.ts",
+    ".next-asset-register-employee-FhJmZd/dev/types/**/*.ts",
+    ".next-asset-register-employee-FKTe67/types/**/*.ts",
+    ".next-asset-register-employee-FKTe67/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"
