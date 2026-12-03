@@ -3,6 +3,10 @@
 A Next.js application for managing assets, employees, stocktakes, dispatch,
 onboarding, offboarding, and finance, with Microsoft integration and a Windows client.
 
+Working on this repo from a second machine? See
+[docs/MULTI-MACHINE-SETUP.md](docs/MULTI-MACHINE-SETUP.md) for setup, the daily
+sync and the change log.
+
 For a fresh installation on another machine, use the Docker setup in
 [PRODUCTION.txt](PRODUCTION.txt). It creates a new, empty database and starts
 the application without requiring host Node.js.

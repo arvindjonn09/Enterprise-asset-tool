@@ -1,0 +1,79 @@
+# Working on this repo from more than one machine
+
+This repo is the code-only, de-branded enterprise edition of the asset management app. It holds no company data. It is developed on two kinds of machine:
+
+| Machine | Role |
+| --- | --- |
+| **Source machine** (has the original app) | An automated job copies the original app's changes into this repo, checks them and pushes to `main` once a day. |
+| **Any other machine** | Clone, build, edit and push. This is where the enterprise-only work happens. |
+
+The sync job is not part of this repo. It lives on the source machine, so nothing here refers to the original app's location.
+
+## 1. Set up a new machine
+
+1. Install **Node 24** and **npm 11** (required by `package.json`), **Git**, **Docker Desktop** (only for the Docker deployment) and **Microsoft Edge** (the browser smokes use `PLAYWRIGHT_CHANNEL=msedge`).
+2. Clone and install:
+   ```sh
+   git clone https://github.com/arvindjonn09/Enterprise-asset-tool.git
+   cd Enterprise-asset-tool
+   npm ci
+   ```
+   `better-sqlite3` is a native module; `npm ci` downloads or compiles it (about 2 minutes).
+3. Check the install:
+   ```sh
+   npm run lint
+   npx tsc --noEmit
+   npm run build
+   ```
+   All three must pass before you start changing things.
+4. Run it locally with `npm run dev`. The first start creates an empty database under `data/`, which is git-ignored.
+5. For a real deployment, copy `.env.docker.example` to `.env.docker` and fill in the required values (`AUTH_SECRET`, admin email and password, organisation name, break-glass email). **Never commit `.env.docker`.** Tests need no env file: they create temporary databases.
+6. Optional: set `NEXT_PUBLIC_ANDROID_PACKAGE_NAME` to your Android app's package id so the install prompt hides when that app is installed. Left empty, the prompt is never suppressed.
+
+`AGENTS.md` mentions a bundled Windows Node path. That belongs to the source machine; on yours, just have Node 24 on `PATH`.
+
+## 2. Rules that apply everywhere
+
+- **No fake data, and keep real data.** Never add demo, sample or seed records to a real database, and never delete or reset data to make a test pass. Tests may only use a disposable database they create themselves (a `mkdtemp` folder plus `ASSETS_DB_PATH`). Do not point a test at a real database.
+- **No company or customer names.** Use generic names ("Asset Management", "Example Owner"). Do not commit `.env*`, `*.sqlite`, TLS keys, backups or installers (`.gitignore` blocks most of these).
+- `npm run build` creates empty `data/assets.sqlite.<pid>` files. They hold nothing and are safe to delete.
+- Tests are run one at a time: `node --experimental-strip-types scripts/<name>-smoke.mjs`.
+
+## 3. Day-to-day workflow on the other machine
+
+1. `git pull` first, always. The sync job pushes to `main` every day.
+2. Work on a branch for anything larger than a small fix, and push the branch.
+3. Run lint, type-check and the smokes for the area you changed before pushing. Run `npm run build` for larger changes.
+4. If you push straight to `main`, pull again just before pushing.
+
+**How the sync job treats your edits.** Each day it first pulls `main`, then copies the original app's changed files. If a file was changed both by you here and in the original since the last sync, the job **skips that file** and records it in its log, so your work is never overwritten. That file then stays out of step with the original until someone merges the two by hand. Prefer new files and new modules for enterprise-only work, and keep edits to the large shared files (`src/components/assets/assets-page.tsx`, `src/lib/assets/asset-management.ts`, `src/app/api/assets/route.ts`) small.
+
+The job stops without pushing if the checks fail, a company name appears in the copied code, dependencies in `package.json` differ from the original, or `main` has diverged. In those cases a human has to resolve it.
+
+## 4. What the sync job does, step by step
+
+1. Pulls `origin/main` (fast-forward only) and requires a clean working tree.
+2. Copies source files changed since its last run, replacing product-name prefixes with the generic names and applying a few reviewed fixes. It never copies data, env files, keys, databases, brand images or seed/purge scripts.
+3. Scans the copied files for company terms. Any hit aborts the run and rolls back.
+4. Runs `npm run lint`, `npx tsc --noEmit`, `npm run build`, then the smokes it can confirm use a temporary database. It skips and logs any it cannot confirm.
+5. Commits and pushes to `main` only if all of that passes, then verifies the remote matches.
+
+## 5. What has changed so far
+
+| Date | Change |
+| --- | --- |
+| 2026-11-17 | First enterprise copy created: de-branded, data-free, with the research, product, design and architecture docs and the ten-agent pack. |
+| 2026-12-02 | Synced the original app's changes: asset import (workbook, catalog, assignment, update), location addresses, asset specs, desktop register, report builders, offline/PWA handling, organisation locations. |
+| 2026-12-02 | `tsconfig.json` gained `allowImportingTsExtensions`, because the synced code imports `.ts` files directly. |
+| 2026-12-02 | The PWA install prompt no longer hardcodes a package id; it reads `NEXT_PUBLIC_ANDROID_PACKAGE_NAME` (see `.env.docker.example`). |
+| 2026-12-03 | Daily sync job introduced. First automated sync brought over 68 files, including the scheduled inventory report and further laptop import changes. Eight temporary-database smokes and the `report` smoke were run against it and passed. |
+
+Not merged: the branch `ui-consistency-pass` (generated asset tags and employee ids, shared HR email parser, whole-form validation, app shell and theme toggle). It edits several files the sync also touches, so merging it will need conflict resolution. Review it before merging.
+
+## 6. Known gaps
+
+- `home-ui-smoke` fails identically in the original app (it waits for a heading nothing renders).
+- Some smokes hit `EBUSY` while deleting temporary databases on Windows. This is a cleanup problem, not a test failure.
+- `asset-register-employee-smoke` once failed with a Next dev-server "Manifest file is empty" error and passed on retry; treat it as a flaky start-up race.
+- The sync does not carry over files deleted in the original.
+- The README links to `PRODUCTION.txt` and `RUN-WINDOWS-LOCALHOST.txt`, which were deliberately not copied.

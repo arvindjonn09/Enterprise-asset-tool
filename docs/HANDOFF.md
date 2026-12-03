@@ -1,5 +1,7 @@
 # Handoff: resuming the enterprise edition on another machine
 
+> **Start with [MULTI-MACHINE-SETUP.md](MULTI-MACHINE-SETUP.md).** It has the current setup steps, the daily sync behaviour and the change log. This file is the original 2026-11 handoff; where the two differ, the setup guide is newer (the repo now lives on GitHub, so ignore "unzip" and "no remote exists" below).
+
 Snapshot date: 2026-11-26 (code synced through the original's 2026-11-26 10:50 changes; plan docs dated 2026-11-17). This folder is the code-only, de-branded copy of the
 asset management app plus the research, product, design and architecture plan.
 It contains **no company data**: no databases, `.env*`, TLS keys, backups,
