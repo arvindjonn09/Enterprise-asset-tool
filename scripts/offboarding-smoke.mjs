@@ -98,16 +98,19 @@ try {
     await page.goto(origin+'/admin');
     await page.getByRole('button',{name:'Organisation lists',exact:true}).waitFor();
     await page.getByRole('button',{name:/^Locations/}).click();
-    await page.getByText('Canberra — Address saved',{exact:true}).waitFor();
-    await page.getByText('Sydney — Draft address',{exact:true}).waitFor();
+    // Each location row shows the name and its address state as separate elements.
+    await page.locator('summary').filter({hasText:'Canberra'}).filter({hasText:'Address saved'}).waitFor();
+    await page.locator('summary').filter({hasText:'Sydney'}).filter({hasText:'Draft address'}).waitFor();
     assert.equal(await page.getByRole('button',{name:'Microsoft integration',exact:true}).count(),0);
     const addLocation = page.locator('form.reference-form');
     await addLocation.locator('[name=name]').fill('Melbourne');
-    await addLocation.locator('[name=address]').fill('2 Test Street, Melbourne');
+    // Region and country are required; a full address lets the form fill them, as a person would.
+    await addLocation.locator('[name=address]').fill('2 Test Street, Melbourne VIC 3000, Australia');
+    await addLocation.locator('[name=address]').blur();
     await addLocation.locator('[name=link]').fill('https://example.test/melbourne');
     for (const checkbox of await addLocation.locator('[name=isDraft]').all()) await checkbox.uncheck();
-    await addLocation.getByRole('button',{name:'Add Location',exact:true}).click();
-    await page.getByText('Melbourne — Address saved',{exact:true}).waitFor();
+    await addLocation.getByRole('button',{name:'Add location',exact:true}).click();
+    await page.locator('summary').filter({hasText:'Melbourne'}).filter({hasText:'Address saved'}).waitFor();
     await page.setViewportSize({width:390,height:844});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Location administration fits mobile');
     await page.setViewportSize({width:1280,height:900});
@@ -121,7 +124,7 @@ try {
     assert.equal(await form.locator('input,textarea,select').first().getAttribute('name'),'employeeEmail');
     const employeeEmail=form.getByLabel('Employee email',{exact:true});
     await employeeEmail.fill('a');
-    assert.equal(await form.locator('datalist option[value="alex@company.com"]').count(),1);
+    assert.equal(await form.getByRole('listbox',{name:'Employee email suggestions'}).getByRole('option',{name:/alex@company\.com/}).count(),1,'Typing suggests matching employee emails');
     await employeeEmail.fill(' ALEX@company.com ');
     assert.equal(await form.getByLabel('Employee name',{exact:true}).inputValue(),'Alex Lookup');
     assert.equal(await form.locator('select[name=employeeId]').inputValue(),'email-lookup');

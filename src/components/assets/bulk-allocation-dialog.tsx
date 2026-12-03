@@ -158,7 +158,7 @@ export function BulkAllocationDialog({ close, saved }: { close: () => void; save
   return (
     <AccessibleDialog labelledBy="bulk-allocation-title" close={close} className="dialog import-dialog bulk-allocation-dialog">
       <header className="dialog-head">
-        <h2 id="bulk-allocation-title">Bulk Assign</h2>
+        <h2 id="bulk-allocation-title">Bulk assign</h2>
         <button type="button" onClick={close} aria-label="Close bulk allocation"><X size={18} /></button>
       </header>
       <div className="import">
@@ -182,7 +182,7 @@ export function BulkAllocationDialog({ close, saved }: { close: () => void; save
           <p className="form-note">Assets marked ready are already in the register. Edit missing or incorrect values, then refresh the preview. Already assigned devices cannot be assigned again.</p>
           <div className="import-preview bulk-allocation-preview">
             <table>
-              <thead><tr><th>Employee Email</th><th>Asset Type</th><th>Serial Number</th><th>Preview</th><th><span className="import-sr-only">Row actions</span></th></tr></thead>
+              <thead><tr><th>Employee email</th><th>Asset type</th><th>Serial number</th><th>Preview</th><th><span className="import-sr-only">Row actions</span></th></tr></thead>
               <tbody>{rows.map((row, index) => {
                 const status = preview?.rows[index];
                 return <tr key={`${row.rowNumber}-${index}`}>
@@ -196,7 +196,7 @@ export function BulkAllocationDialog({ close, saved }: { close: () => void; save
             </table>
           </div>
           <div className="dialog-actions">
-            <button type="button" onClick={() => void review()} disabled={busy || !rows.length}>Refresh Preview</button>
+            <button type="button" onClick={() => void review()} disabled={busy || !rows.length}>Refresh preview</button>
             <button type="button" className="primary" onClick={() => void save()} disabled={busy || !canSave}>Save {preview?.ready || 0} assignment{preview?.ready === 1 ? "" : "s"}</button>
           </div>
         </>}

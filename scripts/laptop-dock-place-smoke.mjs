@@ -316,7 +316,7 @@ try {
   console.log('PASS: Laptop/Dock input ignored, API/warnings masked, legacy values preserved; Desktop/Monitor unchanged; filtered/mixed/full exports verified.');
 
   if (process.env.PLACE_SKIP_BROWSER !== '1') {
-  const browser = await chromium.launch({ channel: 'msedge', headless: true });
+  const browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}) });
   try {
     const context = await browser.newContext(); const separator = cookie.indexOf('='); await context.addCookies([{ name: cookie.slice(0, separator), value: cookie.slice(separator + 1), url: origin }]);
     const page = await context.newPage(); const errors = []; page.on('pageerror', error => errors.push(error.message));
@@ -339,7 +339,7 @@ try {
       await page.screenshot({ fullPage: true, path: path.join(evidence, `dock-detail-${theme}-${width}.png`) });
     }
     await page.goto(origin + '/employees');
-    await page.getByRole('button', { name: 'Bulk Import', exact: true }).click();
+    await page.getByRole('button', { name: 'Bulk import', exact: true }).click();
     const employeeImport = page.getByRole('dialog');
     const employeeDownloadEvent = page.waitForEvent('download');
     await employeeImport.getByRole('link', { name: 'Download Excel template' }).click();
@@ -352,7 +352,7 @@ try {
       await page.setViewportSize({ width, height });
       await employeeImport.screenshot({ path: path.join(evidence, `employee-import-${width}.png`) });
     }
-    await page.goto(origin + '/assets'); await page.getByRole('button', { name: 'Bulk Import', exact: true }).click();
+    await page.goto(origin + '/assets'); await page.getByRole('button', { name: 'Bulk import', exact: true }).click();
     const headers = assetImportColumns.map(column => column.header);
     const dialog = page.getByRole('dialog');
     const input = dialog.locator('input[type=file]');
@@ -401,7 +401,7 @@ try {
     assert.equal(await adapterSerial.textContent(), '000074', 'The imported serial keeps its leading zeros');
     await page.goto(origin + '/assets');
     for (const type of ['Headset', 'Mouse']) {
-      await page.getByRole('button', { name: 'Bulk Import', exact: true }).click();
+      await page.getByRole('button', { name: 'Bulk import', exact: true }).click();
       await dialog.getByRole('button', { name: type, exact: true }).click();
       const accessory = { assetType: type, serialNumber: `QA-${type.toUpperCase()}`, brand: base.brand,
         model: base.model, assetOwner: base.assetOwner, location: base.location, status: 'Instock', employeeEmail: recipients[0].email };
@@ -414,7 +414,7 @@ try {
       assert.equal(imported.assetType, type);
       assert.equal(imported.status, 'Assigned');
     }
-    await page.getByRole('button', { name: 'Bulk Import', exact: true }).click();
+    await page.getByRole('button', { name: 'Bulk import', exact: true }).click();
     await dialog.getByRole('button', { name: 'Dock', exact: true }).click();
     await input.setInputFiles({ name: 'already-assigned.csv', mimeType: 'text/csv', buffer: Buffer.from(`Barcode,Email,Employee Email\n000017,${recipients[1].email},${recipients[0].email}`) });
     await dialog.getByText('This device is already assigned to QA Second Recipient.', { exact: true }).waitFor();
@@ -451,7 +451,7 @@ try {
     assert.equal(updatedDock.storageKnown, stored.storageKnown);
     const browserFixture = await post({ action: 'saveAsset', ...base, assetType: 'Dock', serialNumber: 'QA-RESERVED-UPLOAD', status: 'Reserved' });
     assert.equal(browserFixture.status, 201, JSON.stringify(browserFixture.body));
-    await page.getByRole('button', { name: 'Bulk Import', exact: true }).click();
+    await page.getByRole('button', { name: 'Bulk import', exact: true }).click();
     await dialog.getByLabel('Import mode').selectOption('update');
     await dialog.getByRole('button', { name: 'Dock', exact: true }).click();
     await input.setInputFiles({ name: 'reserved-update.csv', mimeType: 'text/csv', buffer: Buffer.from(
@@ -464,7 +464,7 @@ try {
     assert.equal(assetBySerial('QA-RESERVED-UPLOAD').status, 'Assigned');
     const retireFixture = await post({ action: 'saveAsset', ...base, assetType: 'Dock', serialNumber: 'QA-RETIRE-UPLOAD' });
     assert.equal(retireFixture.status, 201, JSON.stringify(retireFixture.body));
-    await page.getByRole('button', { name: 'Bulk Import', exact: true }).click();
+    await page.getByRole('button', { name: 'Bulk import', exact: true }).click();
     await dialog.getByLabel('Import mode').selectOption('update');
     await dialog.getByRole('button', { name: 'Dock', exact: true }).click();
     await input.setInputFiles({ name: 'retirement.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

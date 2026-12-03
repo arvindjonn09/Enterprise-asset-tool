@@ -1,4 +1,4 @@
-.operations-shell{background:var(--bg);color:var(--text);display:grid;grid-template-columns:250px minmax(0,1fr);min-height:100vh}
+.operations-shell{background:var(--bg);color:var(--text);display:grid;grid-template-columns:var(--sidebar-width) minmax(0,1fr);min-height:100vh}
 .operations-main{display:grid;gap:20px;padding:30px 34px;align-content:start;min-width:0}
 .operations-header{align-items:start;display:flex;gap:20px;justify-content:space-between}
 .operations-header h1{font-size:32px;margin:5px 0}

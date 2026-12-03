@@ -20,9 +20,10 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import Link from "next/link";
+import { ThemeToggle } from "@/components/shared/theme-toggle";
+import { clearInvalidOnInput, validateWholeForm } from "@/components/shared/form-validation";
 import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowDownToLine,
@@ -37,7 +38,6 @@ import {
   Keyboard,
   Laptop,
   Monitor,
-  Moon,
   Mouse,
   PackageCheck,
   Plus,
@@ -46,7 +46,6 @@ import {
   Send,
   ShieldCheck,
   ShoppingCart,
-  Sun,
   Truck,
   Undo2,
   Upload,
@@ -61,6 +60,7 @@ import { SidebarProfile } from "@/components/profile/sidebar-profile";
 import { AppMobileNav } from "@/components/navigation/app-mobile-nav";
 import { ProductBrand } from "@/components/shared/product-brand";
 import { ExecutiveHome } from "@/components/dashboard/executive-home";
+import { SetupChecklist } from "@/components/dashboard/setup-checklist";
 import type { OverviewMode } from "@/lib/dashboard/user-priorities";
 import { getWarrantyStatus } from "@/components/dashboard/warranty-summary";
 import {
@@ -72,21 +72,6 @@ import {
 import { ReportBuilder } from "./report-builder";
 import { SummaryReportBuilder } from "./summary-report-builder";
 import { ScheduledInventoryReport } from "@/components/reporting/scheduled-inventory-report";
-
-function subscribeTheme(onChange: () => void) {
-  const observer = new MutationObserver(onChange);
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-  return () => observer.disconnect();
-}
-
-function readTheme(): "dark" | "light" {
-  return document.documentElement.dataset.theme === "light" ? "light" : "dark";
-}
-
-function setTheme(theme: "dark" | "light") {
-  document.documentElement.dataset.theme = theme;
-  localStorage.setItem("assets-theme", theme);
-}
 
 export type View =
   | "overview"
@@ -250,6 +235,7 @@ type Data = {
     canViewFinancials: boolean;
     canManageFinancials: boolean;
     canViewCostOptimisation: boolean;
+    canOpenAdministration?: boolean;
     roleLabel: string;
   };
 };
@@ -352,7 +338,6 @@ export function AssetsPage({
     location: "",
   });
   const [assignmentDefaults, setAssignmentDefaults] = useState<AssignmentDefaults>({ employeeId: "", location: "", assetId: "" });
-  const theme = useSyncExternalStore(subscribeTheme, readTheme, () => "dark");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -453,11 +438,11 @@ export function AssetsPage({
       action === "createDispatchRequest" || action === "updateDispatchRequest"
         ? result.result?.emailSent
           ? "Dispatch request saved and emailed to the dispatch team and reporting manager."
-          : "Dispatch request saved, but its email could not be sent. Use Resend Request Email."
+          : "Dispatch request saved, but its email could not be sent. Use Resend request email."
         : action === "completeDispatch"
           ? result.result?.emailSent
             ? "Dispatch completed and shipment details emailed."
-            : "Dispatch completed, but its shipment email could not be sent. Use Resend Shipment Email."
+            : "Dispatch completed, but its shipment email could not be sent. Use Resend shipment email."
           : action === "resendDispatchRequest" || action === "resendDispatch"
             ? result.result?.emailSent
               ? "Email sent successfully."
@@ -530,18 +515,7 @@ export function AssetsPage({
           <div className="top-actions">
             <span className="role-indicator">{data.permissions.roleLabel}</span>
             {view === "assets" && <button type="button" aria-label="Refresh assets" title="Refresh assets" disabled={loading} onClick={() => void load()}><RefreshCw size={18}/></button>}
-            <button
-              className="theme-toggle"
-              aria-label="Toggle theme"
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-            >
-              <span className={theme === "light" ? "toggle-active" : ""}>
-                <Sun size={18} />
-              </span>
-              <span className={theme === "dark" ? "toggle-active" : ""}>
-                <Moon size={18} />
-              </span>
-            </button>
+            <ThemeToggle />
           </div>
         </header>
         {notice && (
@@ -582,7 +556,15 @@ export function AssetsPage({
               <div>
                 <small>{data.permissions.roleLabel}</small>
                 <h1>{{ overview: "Overview", assets: "Asset register", employees: "Employees", allocations: "Assignments & returns", dispatch: "Dispatch", activity: "Activity log", reports: "Reports" }[view]}</h1>
-                <p>Manage your organisation equipment and records.</p>
+                <p>{{
+                  overview: "Your organisation at a glance.",
+                  assets: "Every device you own: where it is, who has it, and its condition, warranty and value.",
+                  employees: "People who can be issued equipment, with their manager, location and current devices.",
+                  allocations: "Issue devices to people and record their return.",
+                  dispatch: "Ship devices to remote employees and track each shipment until it is delivered.",
+                  activity: "Who changed what, and when: assignments, returns and record changes.",
+                  reports: "Build, filter and export reports on your assets and people.",
+                }[view]}</p>
               </div>
               <div className="actions">
                 <button
@@ -590,7 +572,7 @@ export function AssetsPage({
                   onClick={() => setDialog("return")}
                 >
                   <ArrowDownToLine size={17} />
-                  Return Asset
+                  Return asset
                 </button>
                 <button
                   className="primary"
@@ -598,11 +580,12 @@ export function AssetsPage({
                   onClick={() => openAssignment()}
                 >
                   <ArrowRightLeft size={17} />
-                  Assign Asset
+                  Assign asset
                 </button>
               </div>
             </section>}
-            {view !== "overview" && <nav className="module-tabs" aria-label="Asset Management pages">
+            {/* Dispatch is its own module in the sidebar; the asset-register tabs would only lead out of it. */}
+            {view !== "overview" && view !== "dispatch" && <nav className="module-tabs" aria-label="Asset Management pages">
               {pages.map((page) => (
                 <button
                   className={view === page.id ? "active" : ""}
@@ -714,7 +697,7 @@ function Content({
 }) {
   const currentEmployees = new Map(data.allocations.filter(item => !item.returnedAt).map(item => [item.assetId, item.employeeName]));
   if (view === "overview")
-    return <ExecutiveHome data={data} open={open} isAdmin={isAdmin} mode={overviewMode} />;
+    return <><SetupChecklist data={data} /><ExecutiveHome data={data} open={open} isAdmin={isAdmin} mode={overviewMode} /></>;
   if (view === "employees")
     return (
       <List
@@ -739,7 +722,7 @@ function Content({
               onClick={() => open("import-employees")}
             >
               <Upload size={16} />
-              Bulk Import
+              Bulk import
             </button>
             <button
               className="primary"
@@ -747,7 +730,7 @@ function Content({
               onClick={() => open("employee")}
             >
               <Plus size={16} />
-              Add Employee
+              Add employee
             </button>
             <button
               className="offboard-action"
@@ -755,7 +738,7 @@ function Content({
               onClick={() => open("offboard")}
             >
               <UserMinus size={16} />
-              Offboarding Employee
+              Offboard employee
             </button>
           </>
         }
@@ -849,7 +832,7 @@ function Content({
               onClick={() => open("import-assets")}
             >
               <Upload size={16} />
-              Bulk Import
+              Bulk import
             </button>
             <button
               className="primary"
@@ -857,7 +840,7 @@ function Content({
               onClick={() => open("asset")}
             >
               <Plus size={16} />
-              Add Asset
+              Add asset
             </button>
           </>
         }
@@ -919,7 +902,7 @@ function Content({
           <>
             <button disabled={!data.permissions.canAllocate} onClick={openBulkAllocation}>
               <Upload size={16} />
-              Bulk Assign
+              Bulk assign
             </button>
             <button
               onClick={() =>
@@ -934,7 +917,7 @@ function Content({
               onClick={() => open("return")}
             >
               <ArrowDownToLine size={16} />
-              Return Asset
+              Return asset
             </button>
             <button
               className="primary"
@@ -942,7 +925,7 @@ function Content({
               onClick={() => open("assign")}
             >
               <ArrowRightLeft size={16} />
-              Assign Asset
+              Assign asset
             </button>
           </>
         }
@@ -980,7 +963,7 @@ function Content({
   if (view === "activity")
     return (
       <List
-        title="Device Activity Log"
+        title="Device activity log"
         subtitle={data.permissions.canAudit
           ? "Recent assignments, returns and recorded changes in this organisation."
           : "Recent assignments and returns. Full asset change history requires audit access."}
@@ -1061,11 +1044,11 @@ function DispatchPage({ data, save }: { data: Data; save: (action: string, body:
               {data.permissions.canAllocate && <div className="dispatch-actions">
                 {dispatch.status === "pending" ? <>
                   <button onClick={() => setEditing(dispatch)}>Edit</button>
-                  <button onClick={() => void resend("resendDispatchRequest", dispatch.id)}><Send size={15} />Resend Request Email</button>
-                  <button className="primary" onClick={() => setCompleting(dispatch)}><Truck size={15} />Mark Dispatched</button>
+                  <button onClick={() => void resend("resendDispatchRequest", dispatch.id)}><Send size={15} />Resend request email</button>
+                  <button className="primary" onClick={() => setCompleting(dispatch)}><Truck size={15} />Mark dispatched</button>
                 </> : <>
-                  <button onClick={() => void resend("resendDispatch", dispatch.id)}><Send size={15} />Resend Shipment Email</button>
-                  <Link className="button-link" href={`/dispatch/${dispatch.id}/print`}>Packing Slip</Link>
+                  <button onClick={() => void resend("resendDispatch", dispatch.id)}><Send size={15} />Resend shipment email</button>
+                  <Link className="button-link" href={`/dispatch/${dispatch.id}/print`}>Packing slip</Link>
                 </>}
               </div>}
             </article>
@@ -1074,7 +1057,7 @@ function DispatchPage({ data, save }: { data: Data; save: (action: string, body:
         </div>
       </section>
       {editing && <AccessibleDialog labelledBy="edit-dispatch-title" close={() => setEditing(null)}>
-        <div className="dialog-head"><h2 id="edit-dispatch-title">Edit Dispatch Request</h2><button aria-label="Close" onClick={() => setEditing(null)}><X /></button></div>
+        <div className="dialog-head"><h2 id="edit-dispatch-title">Edit dispatch request</h2><button aria-label="Close" onClick={() => setEditing(null)}><X /></button></div>
         <DispatchRequestForm key={editing.id} data={data} dispatch={editing} save={save} close={() => setEditing(null)} />
       </AccessibleDialog>}
       {completing && <CompleteDispatchForm dispatch={completing} data={data} save={save} close={() => setCompleting(null)} />}
@@ -1103,6 +1086,7 @@ function DispatchRequestForm({ data, dispatch, save, close }: { data: Data; disp
     ? candidates.filter((asset) => [asset.assetTag, asset.assetType, asset.brand, asset.model, asset.serialNumber, asset.barcode, asset.processor, asset.ram, asset.ssd]
       .some((value) => value.toLowerCase().includes(normalizedDeviceQuery)))
     : candidates;
+  const missingForSave = new Intl.ListFormat("en", { type: "conjunction" }).format([!employeeId && "choose an employee from the search results", !sourceLocation && "select a source location", !assetIds.length && (sourceLocation && !candidates.length ? "pick a location that has instock devices" : "select at least one device")].filter((item): item is string => Boolean(item)));
   function chooseEmployee(employee: Employee) {
     setEmployeeId(employee.id); setEmployeeQuery(`${employee.fullName} · ${employee.employeeId}`); setManagerId(employee.reportingManagerId || "");
   }
@@ -1131,7 +1115,8 @@ function DispatchRequestForm({ data, dispatch, save, close }: { data: Data; disp
     <Field label="Reporting manager"><ReportingManagerPicker key={`${employeeId}:${managerId}`} managers={data.reportingManagers.filter(manager => manager.email)} people={data.employees} selfId={employeeId} initialId={managerId} canAdd={data.permissions.canAllocate} context="dispatch" /></Field>
     <Field label="Dispatch team email"><input type="email" required value={dispatchTeamEmail} onChange={(event) => setDispatchTeamEmail(event.target.value)} placeholder="dispatch@example.com" /></Field>
     {error && <div className="public-error" role="alert">{error}</div>}
-    <div className="dialog-actions">{close && <button type="button" onClick={close}>Cancel</button>}<button className="primary" disabled={!employeeId || !sourceLocation || !assetIds.length}>{dispatch ? "Save Changes & Email" : "Save Dispatch Request"}</button></div>
+    <div className="dialog-actions">{close && <button type="button" onClick={close}>Cancel</button>}<button className="primary" disabled={Boolean(missingForSave)} aria-describedby={missingForSave ? "dispatch-save-blocked" : undefined}>{dispatch ? "Save changes & email" : "Save dispatch request"}</button></div>
+    {missingForSave && <p id="dispatch-save-blocked" className="action-hint">To save, {missingForSave}.</p>}
   </form>;
 }
 
@@ -1142,13 +1127,13 @@ function CompleteDispatchForm({ dispatch, data, save, close }: { dispatch: Dispa
     event.preventDefault(); const body = Object.fromEntries(new FormData(event.currentTarget));
     const nextError = await save("completeDispatch", { ...body, id: dispatch.id, expectedVersion: Number(dispatch.version) }); setError(nextError); if (!nextError) close();
   }
-  return <AccessibleDialog labelledBy="complete-dispatch-title" close={close}><div className="dialog-head"><h2 id="complete-dispatch-title">Mark Dispatch Complete</h2><button aria-label="Close" onClick={close}><X /></button></div><form className="dispatch-request-form" onSubmit={submit}>
+  return <AccessibleDialog labelledBy="complete-dispatch-title" close={close}><div className="dialog-head"><h2 id="complete-dispatch-title">Mark dispatch complete</h2><button aria-label="Close" onClick={close}><X /></button></div><form className="dispatch-request-form" onSubmit={submit}>
     <p className="form-note">{dispatch.employeeName} · {dispatch.devices.length} device{dispatch.devices.length === 1 ? "" : "s"} from {dispatch.sourceLocation}</p>
     <Field label="Courier"><select name="courierId" required defaultValue=""><option value="">Select courier</option>{couriers.map((courier) => <option value={courier.id} key={courier.id}>{courier.name}</option>)}</select></Field>
     <Field label="Tracking ID"><input name="trackingId" required maxLength={200} /></Field>
     <Field label="Dispatch date"><input name="dispatchedAt" type="date" required defaultValue={today()} /></Field>
     {!couriers.length && <div className="public-error">Add a courier for {dispatch.sourceLocation} in Administration before completing this dispatch.</div>}{error && <div className="public-error" role="alert">{error}</div>}
-    <div className="dialog-actions"><button type="button" onClick={close}>Cancel</button><button className="primary" disabled={!couriers.length}>Mark Dispatched & Email</button></div>
+    <div className="dialog-actions"><button type="button" onClick={close}>Cancel</button><button className="primary" disabled={!couriers.length}>Mark dispatched & email</button></div>
   </form></AccessibleDialog>;
 }
 
@@ -1608,6 +1593,8 @@ function Dialog({
     return <Import kind={kind} close={close} imported={imported} />;
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const incomplete = validateWholeForm(event.currentTarget);
+    if (incomplete) { setFormError(incomplete); return; }
     const body: Record<string, unknown> = Object.fromEntries(
       new FormData(event.currentTarget),
     );
@@ -1651,22 +1638,22 @@ function Dialog({
     ? editEmployee.phone.slice(phoneCode.length).trim()
     : editEmployee?.phone || "";
   const title = editAsset
-    ? "Edit Asset"
+    ? "Edit asset"
     : editEmployee
-      ? "Edit Employee"
+      ? "Edit employee"
       : formKind === "asset"
-        ? "Add Purchased Asset"
+        ? "Add asset"
         : formKind === "employee"
-          ? "Add Employee"
+          ? "Add employee"
           : formKind === "assign"
-            ? "Assign Asset"
+            ? "Assign asset"
             : formKind === "offboardEmployee"
               ? recoveryReview
-                ? "Device Recovery"
-                : "Start Employee Offboarding"
+                ? "Device recovery"
+                : "Start employee offboarding"
               : formKind === "decommission"
-                ? "Decommission Asset"
-                : "Return Asset";
+                ? "Decommission asset"
+                : "Return asset";
   const titleId = `${formKind}-dialog-title`;
   return (
     <AccessibleDialog labelledBy={titleId} close={close}>
@@ -1677,11 +1664,11 @@ function Dialog({
         </button>
       </div>
       {formError && (
-        <p className="error" role="alert">
+        <p className="error" role="alert" ref={(element) => element?.scrollIntoView({ block: "nearest" })}>
           {formError}
         </p>
       )}
-      <form onSubmit={submit}>
+      <form noValidate onSubmit={submit} onInput={clearInvalidOnInput} onChange={clearInvalidOnInput}>
         {formKind === "offboardEmployee" && !presetOffboardId && (
           <div className="employee-lookup">
             <label htmlFor="offboard-employee-search">
@@ -1739,7 +1726,7 @@ function Dialog({
         {formKind === "asset" && (
           <>
             <h3 className="form-section">Device</h3>
-            <Field label="Asset type">
+            <Field label="Asset type" required>
               <select
                 name="assetType"
                 value={selectedAssetType}
@@ -1754,7 +1741,7 @@ function Dialog({
                 ))}
               </select>
             </Field>
-            <Field label="Brand">
+            <Field label="Brand" hint={!data.referenceData.brands.length && <AdminSetupHint data={data} list="brands" />}>
               {data.referenceData.brands.length ? (
                 <select
                   name="brand"
@@ -1792,7 +1779,7 @@ function Dialog({
                 }
               />
             </Field>
-            <Field label="Manufacturer serial number">
+            <Field label="Manufacturer serial number" required={!editAsset} hint={!editAsset && "A serial number or a barcode is required."}>
               <input
                 name="serialNumber"
                 className="uppercase"
@@ -1806,7 +1793,7 @@ function Dialog({
                 defaultValue={String(editAsset?.barcode || assetDefaults.barcode)}
               />
             </Field>
-            <Field label="Location">
+            <Field label="Location" required={!editAsset} hint={!data.referenceData.locations.length && <AdminSetupHint data={data} list="locations" />}>
               <ReferenceInput
                 name="location"
                 values={data.referenceData.locations}
@@ -1945,15 +1932,15 @@ function Dialog({
                 />
               </div>
             </Field>
+            <Field label="Warranty start date">
+              <input name="warrantyStartDate" type="date" defaultValue={editAsset?.warrantyStartDate || ""} />
+            </Field>
             <Field label="Warranty end date">
               <input
                 name="warrantyEndDate"
                 type="date"
                 defaultValue={editAsset?.warrantyEndDate || ""}
               />
-            </Field>
-            <Field label="Warranty start date">
-              <input name="warrantyStartDate" type="date" defaultValue={editAsset?.warrantyStartDate || ""} />
             </Field>
             <Field label="Warranty / support cost">
               <input name="warrantyCost" type="number" min="0" step="0.01" defaultValue={editAsset?.warrantyCostMinor ? (Number(editAsset.warrantyCostMinor) / 100).toFixed(2) : ""} />
@@ -1978,28 +1965,28 @@ function Dialog({
         )}
         {formKind === "employee" && (
           <>
-            <Field label="Ticket number">
+            <Field label="Employee ID / HR ticket" hint={!editEmployee && "Leave blank to generate one (EMP-00001)."}>
               <input
                 name="ticketNumber"
-                required
+                required={Boolean(editEmployee)}
                 defaultValue={editEmployee?.employeeId}
               />
             </Field>
-            <Field label="Job title">
+            <Field label="Job title" required>
               <input
                 name="jobTitle"
                 required
                 defaultValue={editEmployee?.jobTitle}
               />
             </Field>
-            <Field label="First name">
+            <Field label="First name" required>
               <input
                 name="firstName"
                 required
                 defaultValue={editEmployee?.firstName}
               />
             </Field>
-            <Field label="Last name">
+            <Field label="Last name" required>
               <input
                 name="lastName"
                 required
@@ -2050,7 +2037,7 @@ function Dialog({
                 </select>
               </div>
             </Field>
-            <Field label="Reporting manager">
+            <Field label="Reporting manager" required>
               <ReportingManagerPicker managers={data.reportingManagers} people={data.employees} selfId={editEmployee?.id} initialId={editEmployee?.reportingManagerId} canAdd={data.permissions.canAllocate} />
             </Field>
             <Field label="Work email">
@@ -2545,12 +2532,12 @@ function Dialog({
             }
           >
             {editAsset || editEmployee
-              ? "Save Changes"
+              ? "Save changes"
               : formKind === "decommission"
-                ? "Confirm Decommission"
+                ? "Confirm decommission"
                 : formKind === "offboardEmployee"
                   ? recoveryReview
-                    ? "Save Recovery"
+                    ? "Save recovery"
                     : "Start Offboarding & Email Manager"
                   : "Confirm"}
           </button>
@@ -3311,7 +3298,7 @@ function Import({
       className="dialog import-dialog"
     >
       <div className="dialog-head">
-        <h2 id="import-dialog-title">Bulk Import {sheetName}</h2>
+        <h2 id="import-dialog-title">Bulk import {sheetName}</h2>
         <button aria-label="Close" onClick={close}>
           <X />
         </button>
@@ -3481,11 +3468,19 @@ function Pill({ value }: { value: string }) {
     </span>
   );
 }
-function Field({ label, children }: { label: string; children: ReactNode }) {
+// Dependent lists (brands, locations) come from Administration; say where, and link there when this user can open it.
+function AdminSetupHint({ data, list }: { data: Data; list: string }) {
+  return data.permissions.canOpenAdministration
+    ? <>No {list} yet. <Link href="/admin?section=lists">Add {list} in Administration</Link></>
+    : <>No {list} yet. Ask an organisation administrator to add them.</>;
+}
+
+function Field({ label, children, required = false, hint }: { label: string; children: ReactNode; required?: boolean; hint?: ReactNode }) {
   return (
     <label className="field">
-      <span>{label}</span>
+      <span>{label}{required && <b className="field-required" aria-hidden="true"> *</b>}</span>
       {children}
+      {hint && <small className="field-hint">{hint}</small>}
     </label>
   );
 }

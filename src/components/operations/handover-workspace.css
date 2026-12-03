@@ -30,3 +30,11 @@
 .operation-status.handover-cancelled{color:var(--muted)}
 .operations-section-title{font-size:16px;margin:24px 0 10px}
 @media (max-width:720px){.handover-pair{grid-template-columns:1fr}}
+/* Reserve the employee panel's space before a choice so the device list and delivery controls do not jump. */
+.handover-employee{align-content:start;min-height:132px}
+.handover-employee-placeholder{align-content:center;border:1px dashed var(--border);background:transparent}
+/* Delivery: labelled radio group on the same top line and height as the Location select. */
+.handover-pair{align-items:start}
+.handover-radio-field{display:grid;gap:6px}
+.handover-radio-field>span{color:var(--muted);font-size:13px}
+.handover-radio-field .handover-radios{min-height:42px}

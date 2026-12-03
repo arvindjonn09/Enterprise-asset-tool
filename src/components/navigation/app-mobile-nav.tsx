@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { AnimatePresence, motion } from "motion/react";
 import { clearOfflineCache } from "@/components/pwa/pwa-runtime";
 import {
   Download,
@@ -88,9 +89,10 @@ export function AppMobileNav({ isAdmin = false, canViewFinancials = false, finan
           More
         </button>
       </nav>
+      <AnimatePresence>
       {open && (
-        <div className="mobile-nav-backdrop" onMouseDown={(event) => event.target === event.currentTarget && close()}>
-          <section ref={dialogRef} className="mobile-nav-drawer" role="dialog" aria-modal="true" aria-labelledby="mobile-navigation-title" tabIndex={-1} onKeyDown={handleKeyDown}>
+        <motion.div key="mobile-nav" className="mobile-nav-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} onMouseDown={(event) => event.target === event.currentTarget && close()}>
+          <motion.section ref={dialogRef} className="mobile-nav-drawer" role="dialog" aria-modal="true" aria-labelledby="mobile-navigation-title" tabIndex={-1} onKeyDown={handleKeyDown} initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={{ type: "spring", damping: 34, stiffness: 360 }}>
             <header>
               <div>
                 <strong id="mobile-navigation-title">All sections</strong>
@@ -107,9 +109,10 @@ export function AppMobileNav({ isAdmin = false, canViewFinancials = false, finan
               {!financialOnly && <a className="android-download" href="/downloads/AssetHalo.apk" download onClick={() => setOpen(false)}><Download size={19} />Get Android app</a>}
               <button onClick={() => void signOut()}><LogOut size={19} />Sign out</button>
             </div>
-          </section>
-        </div>
+          </motion.section>
+        </motion.div>
       )}
+      </AnimatePresence>
       <div className="mobile-nav-spacer" aria-hidden="true" />
     </>
   );

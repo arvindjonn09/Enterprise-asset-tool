@@ -53,7 +53,7 @@ try {
   assert.equal(data.assets.find(asset => asset.id === 'asset-free').place, 'Office');
   const csv = await (await get('/api/assets?format=csv')).text(); assert.ok(csv.includes('Asset Owner') && csv.includes('QA Business Owner'), 'Ownership export remains unchanged');
 
-  const browser = await chromium.launch({ channel: 'msedge', headless: true });
+  const browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}) });
   try {
     const context = await browser.newContext(); const separator = cookie.indexOf('='); await context.addCookies([{ name: cookie.slice(0, separator), value: cookie.slice(separator + 1), url: origin }]);
     const page = await context.newPage(); const errors = []; page.on('pageerror', error => errors.push(error.message));

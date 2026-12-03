@@ -58,6 +58,10 @@ export function saveOffboarding(input:Record<string,unknown>,actor:Actor) {
     const previous=old?JSON.parse(old.data):{};
     const data=Object.fromEntries(['employeeName','employeeEmail','hrName','hrEmail','managerName','managerEmail','location','endDetails','workArrangement','sourceText'].map(key=>[key,input[key]!==undefined && (old || clean(input[key]))?clean(input[key]):parsed[key] || previous[key] || ''])) as OffboardingData;
     for(const value of Object.values(data)) if(value.length>50000) throw new AssetManagementError('Request text is too long.');
+    // Use the configured spelling of a location typed or parsed in another case ("sydney" -> "Sydney").
+    const knownLocation=listTaxonomy(actor).locations.find(location=>location.toLowerCase()===data.location.toLowerCase());
+    if(knownLocation) data.location=knownLocation;
+    if(!old && !data.employeeName && !clean(input.employeeId)) throw new AssetManagementError('Add the employee name, or paste an HR email that includes it, before saving.');
     for(const key of ['employeeEmail','hrEmail','managerEmail'] as const) if(data[key] && !email(data[key])) throw new AssetManagementError(`Enter a valid ${key}.`);
     const endDate=clean(input.endDate) || parsed.endDate || old?.end_date || '';
     if(endDate && parseEndDate(endDate)!==endDate) throw new AssetManagementError('Enter a valid last working date.');

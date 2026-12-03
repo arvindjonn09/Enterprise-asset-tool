@@ -1,0 +1,90 @@
+/* Motion and micro-interactions shared by every screen.
+   Only opacity and transform animate (GPU-cheap, no layout shift).
+   Everything is switched off under prefers-reduced-motion at the end of this file. */
+
+:root {
+  --motion-ease: cubic-bezier(.22, 1, .36, 1);
+  --motion-fast: .14s;
+  --motion-base: .28s;
+  --motion-slow: .42s;
+}
+
+@keyframes motion-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes motion-rise-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes motion-dialog-in { from { opacity: 0; transform: translateY(12px) scale(.97); } to { opacity: 1; transform: none; } }
+
+/* Page content enters on every navigation; the sidebar stays still. */
+.content-area, .admin-shell > :not(.sidebar), .public-info, .public-handover {
+  animation: motion-rise-in var(--motion-slow) var(--motion-ease) both;
+}
+
+/* Summary tiles cascade in. */
+:is(.metrics, .asset-summary, .decision-metrics, .financial-metrics) > * {
+  animation: motion-rise-in var(--motion-slow) var(--motion-ease) both;
+}
+:is(.metrics, .asset-summary, .decision-metrics, .financial-metrics) > :nth-child(2) { animation-delay: 40ms; }
+:is(.metrics, .asset-summary, .decision-metrics, .financial-metrics) > :nth-child(3) { animation-delay: 80ms; }
+:is(.metrics, .asset-summary, .decision-metrics, .financial-metrics) > :nth-child(4) { animation-delay: 120ms; }
+:is(.metrics, .asset-summary, .decision-metrics, .financial-metrics) > :nth-child(5) { animation-delay: 160ms; }
+:is(.metrics, .asset-summary, .decision-metrics, .financial-metrics) > :nth-child(n+6) { animation-delay: 200ms; }
+
+/* Dialogs: soft blurred backdrop, panel rises and settles. */
+.backdrop {
+  animation: motion-fade-in var(--motion-base) ease-out both;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+.dialog { animation: motion-dialog-in var(--motion-base) var(--motion-ease) both; }
+
+/* Tactile controls. */
+button, a, .button {
+  transition: background-color .15s, border-color .15s, color .15s, box-shadow .2s, filter .15s, transform var(--motion-fast) var(--motion-ease);
+}
+:is(button, .button):not(:disabled):active { transform: scale(.97); }
+.primary:not(:disabled):hover { box-shadow: 0 6px 18px -8px var(--accent-strong); }
+
+/* Cards: quiet border highlight; ones that are links or buttons also lift. */
+.app-shell :is(.card, .metric, .lifecycle-card, .operation-card, .confidence-card, .decision-metrics article, .asset-summary article) {
+  transition: border-color .2s, box-shadow .25s var(--motion-ease), transform .25s var(--motion-ease);
+}
+.app-shell :is(.card, .metric, .lifecycle-card, .operation-card, .confidence-card, .decision-metrics article, .asset-summary article):hover {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+}
+.app-shell :is(a, button):is(.card, .metric, .lifecycle-card, .operation-card):hover,
+.quality-issues > a:hover, .dashboard-actions a:hover {
+  box-shadow: 0 10px 24px -14px rgb(0 0 0 / 45%);
+  transform: translateY(-2px);
+}
+
+/* Tables: row hover fades instead of snapping. */
+.data-table tbody tr { transition: background-color .15s; }
+
+/* Tabs: underline and colour ease between states. */
+.module-tabs button { transition: border-color .2s, color .2s; }
+
+/* Sidebar: icon nudges on hover; active item gets an accent marker that grows in. */
+.sidebar .nav-item { position: relative; }
+.sidebar .nav-item svg { transition: transform .2s var(--motion-ease), opacity .2s; }
+.sidebar .nav-item:hover svg { opacity: 1; transform: translateX(2px); }
+.sidebar .nav-item.active::before {
+  animation: motion-marker-in var(--motion-base) var(--motion-ease) both;
+  background: currentColor;
+  border-radius: 0 3px 3px 0;
+  bottom: 8px;
+  content: "";
+  left: -1px;
+  position: absolute;
+  top: 8px;
+  width: 3px;
+}
+@keyframes motion-marker-in { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .content-area, .admin-shell > :not(.sidebar), .public-info, .public-handover,
+  :is(.metrics, .asset-summary, .decision-metrics, .financial-metrics) > *,
+  .backdrop, .dialog, .sidebar .nav-item.active::before { animation: none; }
+  :is(button, .button):not(:disabled):active,
+  .app-shell :is(a, button):is(.card, .metric, .lifecycle-card, .operation-card):hover,
+  .quality-issues > a:hover, .dashboard-actions a:hover,
+  .sidebar .nav-item:hover svg { transform: none; }
+}

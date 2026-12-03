@@ -46,12 +46,12 @@ export function ChangePasswordForm() {
       <section className="auth-panel">
         <ProductBrand />
         <div className="auth-heading">
-          <h1>Create Your Password</h1>
+          <h1>Create your password</h1>
           <p>Choose a permanent password for your Asset Management account.</p>
         </div>
         <form className="auth-form" onSubmit={submit}>
-          <label>New Password<input name="newPassword" type="password" autoComplete="new-password" required minLength={12} autoFocus /></label>
-          <label>Confirm New Password<input name="confirmPassword" type="password" autoComplete="new-password" required minLength={12} /></label>
+          <label>New password<input name="newPassword" type="password" autoComplete="new-password" required minLength={12} autoFocus /></label>
+          <label>Confirm new password<input name="confirmPassword" type="password" autoComplete="new-password" required minLength={12} /></label>
           <button className="primary" disabled={saving}>{saving ? 'Saving...' : 'Change Password'}</button>
         </form>
         {status && <p className="auth-status">{status}</p>}

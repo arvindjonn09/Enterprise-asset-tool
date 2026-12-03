@@ -254,7 +254,7 @@ export function ExecutiveHome({data,open,isAdmin=false,mode="asset"}:{data:Overv
       <div>
         <p className="eo-kicker">{stamp} <span aria-hidden="true">·</span> <span className="eo-live"><i aria-hidden="true"/>Live records</span></p>
         <h1>{greeting}</h1>
-        <p className="eo-lede">Showing <strong>{scopeName}</strong> · {s.total.toLocaleString()} assets across {s.sites.length.toLocaleString()} {s.sites.length===1?"site":"sites"} · {now?`${actionCount.toLocaleString()} ${actionCount===1?"item needs":"items need"} action today.`:"checking today’s work…"}</p>
+        <p className="eo-lede">Showing <strong>{scopeName}</strong> · {s.total.toLocaleString()} {s.total===1?"asset":"assets"} across {s.sites.length.toLocaleString()} {s.sites.length===1?"site":"sites"} · {now?`${actionCount.toLocaleString()} ${actionCount===1?"item needs":"items need"} action today.`:"checking today’s work…"}</p>
       </div>
       <div className="eo-header-tools">
         <div className="eo-tabs eo-mode-tabs" role="group" aria-label="Overview mode"><button type="button" aria-pressed={mode==="asset"} onClick={()=>setMode("asset")}>Asset</button><button type="button" aria-pressed={mode==="user"} onClick={()=>setMode("user")}>User</button></div>

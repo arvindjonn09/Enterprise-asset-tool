@@ -12,6 +12,6 @@ export function VerifyEmailForm({ token }: { token: string }) {
     getPayload={(formData) => ({ token, temporaryPassword: String(formData.get('temporaryPassword') || '') })}
   >
     <input name="token" type="hidden" value={token} readOnly />
-    <label>Temporary Password<input name="temporaryPassword" type="password" autoComplete="current-password" required autoFocus /></label>
+    <label>Temporary password<input name="temporaryPassword" type="password" autoComplete="current-password" required autoFocus /></label>
   </AuthFormShell>;
 }

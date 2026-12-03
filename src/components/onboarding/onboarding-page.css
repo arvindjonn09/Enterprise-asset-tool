@@ -94,3 +94,6 @@
   .dialog:is(.onboarding-dialog, .onboarding-detail) { padding: 20px; }
   .onboarding-dialog, .onboarding-detail dl, .onboarding-detail .confirmations, .onboarding-detail .transfer-confirm { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Original HR email, shown in both the onboarding and offboarding detail dialogs. */
+.onboarding-detail .email-source { padding: 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-soft); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; line-height: 1.7; }

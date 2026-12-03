@@ -5,12 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Settings } from "lucide-react";
-import { AppMobileNav } from "@/components/navigation/app-mobile-nav";
 import { ScheduledInventoryReport } from "@/components/reporting/scheduled-inventory-report";
+import { AppShell } from "@/components/navigation/app-shell";
 
 type SettingsData = { name: string; timezone: string; warrantyReminderDays: string; dailyDigestTime: string; reminderCadenceDays: number; emailAlertsEnabled: number; inAppAlertsEnabled: number; itSupportEmail: string; version: number; welcomeVideoUpdatedAt: string | null; welcomeVideoSize: number | null };
 
-export function OrganisationSettingsPage({ organisationName }: { organisationName: string }) {
+export function OrganisationSettingsPage({ organisationName, canViewFinancials = true }: { organisationName: string; canViewFinancials?: boolean }) {
   const router = useRouter();
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [status, setStatus] = useState("Loading settings…");
@@ -117,8 +117,8 @@ export function OrganisationSettingsPage({ organisationName }: { organisationNam
     setWelcomeVideoFile(file || null);
     setWelcomeVideoStatus("");
   }
-  return <main className="admin-shell">
-    <header><div><small>{settings?.name || organisationName}</small><h1><Settings size={28} />Organisation Settings</h1><p>Edit organisation details, scheduling and operational alert delivery.</p></div><div className="admin-actions"><Link href="/admin"><ArrowLeft size={16} />Administration</Link></div></header>
+  return <AppShell isAdmin canViewFinancials={canViewFinancials} className="admin-page" workspaceName={organisationName}><div className="admin-shell">
+    <header><div><small>{settings?.name || organisationName}</small><h1><Settings size={28} />Organisation settings</h1><p>Edit organisation details, scheduling and operational alert delivery.</p></div><div className="admin-actions"><Link href="/admin"><ArrowLeft size={16} />Administration</Link></div></header>
     {status && <p className="admin-notice" role="status">{status}</p>}
     {settings && <form className="admin-form settings-form" onSubmit={save}>
       <label>Organisation name<input name="name" required maxLength={150} defaultValue={settings.name} /></label>
@@ -149,6 +149,5 @@ export function OrganisationSettingsPage({ organisationName }: { organisationNam
       <label>SQLite backup<input name="backup" type="file" accept=".sqlite,.db,application/vnd.sqlite3,application/x-sqlite3" required disabled={restoring} /><small>Maximum file size: 100 MB.</small></label>
       <button className="primary" disabled={restoring}>{restoring ? "Restoring…" : "Upload and restore"}</button>
     </form>
-    <AppMobileNav isAdmin canViewFinancials />
-  </main>;
+  </div></AppShell>;
 }

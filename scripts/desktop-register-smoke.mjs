@@ -82,7 +82,7 @@ try {
       await page.getByRole('columnheader',{name:'Employee',exact:true}).waitFor();
       assert.equal(await page.getByRole('columnheader',{name:'Place',exact:true}).count(),0);
       await page.screenshot({path:path.join(path.dirname(sourcePath),'assets-desktop.png'),fullPage:true});
-      await page.getByRole('button',{name:'Bulk Import',exact:true}).click();
+      await page.getByRole('button',{name:'Bulk import',exact:true}).click();
       await page.getByRole('button',{name:'Desktop',exact:true}).click();
       await page.locator('input[type=file]').setInputFiles(source.file);
       await page.getByText('69 devices:',{exact:false}).waitFor();

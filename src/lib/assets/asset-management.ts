@@ -917,6 +917,8 @@ export function assetPermissions(actor: SessionUser) {
     canViewFinancials: roleHasPermission(actor.role, "view_asset_financials"),
     canManageFinancials: roleHasPermission(actor.role, "manage_asset_financials"),
     canViewCostOptimisation: roleHasPermission(actor.role, "view_cost_optimisation"),
+    // Mirrors the /admin page check; UI hint only (Administration enforces its own access).
+    canOpenAdministration: actor.role === "company_admin" || actor.role === "lead",
     roleLabel:
       actor.role === "company_admin"
         ? "Organisation Admin"
@@ -1227,7 +1229,10 @@ export function getAssetManagement(actor: SessionUser) {
     return {
       id: String(event.id),
       action: action.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()),
-      assetTag: String(event.assetTag || [entityType, recordName].filter(Boolean).join(": ")),
+      // Employee events name the person in the Employee column; repeating it here read as "employee: X · X".
+      assetTag: String(event.assetTag || (entityType === "employee"
+        ? "Employee record"
+        : [entityType.replace(/_/g, " ").replace(/^\w/, (letter) => letter.toUpperCase()), recordName].filter(Boolean).join(": "))),
       assetType: String(event.assetType || ""),
       employeeName: entityType === "employee" ? recordName : "",
       actorName: String(event.actorName || "Unknown user"),
@@ -1291,6 +1296,14 @@ export function getAssetManagement(actor: SessionUser) {
       ).length,
     },
   };
+}
+
+// Readable fallback tag (AST-00001, AST-00002, ...) for assets with no barcode and not enough detail for fixedAssetTag.
+// Runs inside the save transaction, so concurrent saves cannot take the same number.
+function nextSequentialAssetTag(database: ReturnType<typeof getDb>, companyId: string) {
+  const rows = database.prepare("select name from assets where company_id = ? and name glob 'AST-[0-9]*'").pluck().all(companyId) as string[];
+  const next = rows.reduce((max, name) => Math.max(max, Number(name.slice(4)) || 0), 0) + 1;
+  return `AST-${String(next).padStart(5, "0")}`;
 }
 
 export function saveManagedAsset(
@@ -1539,7 +1552,7 @@ export function saveManagedAsset(
     if (barcode && database.prepare("select 1 from assets where company_id = ? and barcode = ? collate nocase and id != ?").get(companyId, barcode, existing?.id || ""))
       throw new AssetManagementError(`Barcode ${barcode} is already in use in this organisation.`);
     const id = (existing?.id as string) || randomId("asset");
-    const assetTag = barcode || (existing?.name as string) || (location && brand && serialNumber ? fixedAssetTag(location, brand, serialNumber) : id);
+    const assetTag = barcode || (existing?.name as string) || (location && brand && serialNumber ? fixedAssetTag(location, brand, serialNumber) : nextSequentialAssetTag(database, companyId));
     const now = new Date().toISOString();
     const values = {
       id,
@@ -1698,6 +1711,13 @@ export function saveManagedAsset(
   })();
 }
 
+// Readable generated employee ID (EMP-00001, ...) for new employees saved without one; runs inside the save transaction.
+function nextEmployeeNumber(database: ReturnType<typeof getDb>, companyId: string) {
+  const rows = database.prepare("select employee_id from asset_employees where company_id = ? and employee_id glob 'EMP-[0-9]*'").pluck().all(companyId) as string[];
+  const next = rows.reduce((max, value) => Math.max(max, Number(value.slice(4)) || 0), 0) + 1;
+  return `EMP-${String(next).padStart(5, "0")}`;
+}
+
 export function saveEmployee(
   input: Record<string, unknown>,
   actor: SessionUser,
@@ -1706,20 +1726,23 @@ export function saveEmployee(
   const companyId = requireCompany(actor);
   if (!assetPermissions(actor).canManageRecords)
     throw new AssetManagementError("You do not have permission to manage employees.");
-  const employeeId = clean(input.ticketNumber || input.employeeId);
+  const suppliedEmployeeId = clean(input.ticketNumber || input.employeeId);
+  const isEdit = Boolean(clean(input.id));
   const suppliedFullName = clean(input.fullName);
   const firstName = clean(input.firstName) || suppliedFullName;
   const lastName = clean(input.lastName);
   const fullName = [firstName, lastName].filter(Boolean).join(" ");
   const jobTitle = clean(input.jobTitle);
-  if (
-    !employeeId ||
-    !firstName ||
-    (!suppliedFullName && !lastName) ||
-    !jobTitle
-  )
+  // New employees may leave the ID blank: a readable EMP-00001 style ID is generated inside the save transaction.
+  const missingEmployeeFields = [
+    isEdit && !suppliedEmployeeId && "employee ID",
+    !jobTitle && "job title",
+    !firstName && "first name",
+    !suppliedFullName && !lastName && "last name",
+  ].filter((item): item is string => Boolean(item));
+  if (missingEmployeeFields.length)
     throw new AssetManagementError(
-      "Ticket number, job title, first name and last name are required.",
+      `Add the ${new Intl.ListFormat("en", { type: "conjunction" }).format(missingEmployeeFields)}.`,
     );
   const employmentType = clean(input.employmentType) || "Full-time";
   const status = clean(input.status) || "Active";
@@ -1732,6 +1755,7 @@ export function saveEmployee(
     throw new AssetManagementError("Choose a valid employment status.");
   const database = getDb();
   return database.transaction(() => {
+    const employeeId = suppliedEmployeeId || nextEmployeeNumber(database, companyId);
     const requestedId = clean(input.id);
     const existing = requestedId
       ? (database

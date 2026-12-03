@@ -1,7 +1,7 @@
 # ADR-001: Tenancy model
 
-- Status: PROPOSED (awaiting user acceptance; `security-compliance-engineer` consulted at FULL gate)
-- Date: 2026-11-17. Author: `saas-architect`.
+- Status: ACCEPTED (2026-11-29). User accepted the residual risk "linear hosting cost, single-writer ceiling per instance". Security gate: `docs/security/isolation-review.md` — CONDITIONALLY_APPROVED (conditions C1 backup encryption, C2 vault; see that review).
+- Date: 2026-11-17 (proposed), 2026-11-29 (accepted). Author: `saas-architect`.
 - Scope: foundation for every "Now" item; directly PRD-050, PRD-092, PRD-104 (Later), requirements §K non-goal 5.
 - Route: FULL (tenancy). Gate: `security-compliance-engineer`; user accepts residual risk.
 

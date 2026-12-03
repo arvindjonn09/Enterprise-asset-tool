@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 
 import type { getSessionUser } from "@/lib/auth/auth-store";
-import { getDb } from "@/lib/database/assets-db";
+import { getDb, listTaxonomy } from "@/lib/database/assets-db";
 import { AssetManagementError, migrateAssetManagementSchema, saveEmployee } from "@/lib/assets/asset-management";
 
 import { migrateOnboarding, parseOnboarding, saveOnboardingRecord } from './onboarding-core.mjs';
@@ -25,7 +25,7 @@ function company(actor: SessionUser) {
 const clean = (value: unknown) => typeof value === "string" ? value.trim() : "";
 export function saveOnboarding(input: Record<string, unknown>, actor: SessionUser) {
   migrateOnboardingSchema();
-  try { return saveOnboardingRecord(getDb(), company(actor), input); }
+  try { return saveOnboardingRecord(getDb(), company(actor), input, { requireEmployeeName: true, locations: listTaxonomy(actor).locations }); }
   catch(error) { throw new AssetManagementError(error instanceof Error ? error.message : 'Unable to save onboarding.'); }
 }
 
@@ -37,7 +37,7 @@ export function listOnboardings(actor: SessionUser) {
     coalesce(e.job_title,'') as employeeJobTitle,coalesce(e.status,'') as employeeStatus,o.hr_name as hrName,o.hr_email as hrEmail,o.manager_name as managerName,o.manager_email as managerEmail,
     o.joining_date as joiningDate,o.laptop_type as laptopType,o.work_arrangement as workArrangement,o.location,o.status,o.source_type as sourceType,
     o.hr_confirmed as hrConfirmed,o.manager_confirmed as managerConfirmed,o.it_completed as itCompleted,o.asset_verified as assetVerified,
-    o.dispatch_team_email as dispatchTeamEmail,o.missing_fields as missingFields,o.updated_at as updatedAt,
+    o.dispatch_team_email as dispatchTeamEmail,o.missing_fields as missingFields,o.source_text as sourceText,o.updated_at as updatedAt,
     coalesce(e.work_email,'') as directoryEmail,coalesce(e.full_name,'') as directoryName,
     coalesce((select a.id from asset_allocations a where a.company_id=o.company_id and a.employee_id=o.employee_id and a.returned_at is null limit 1),'') as allocationId,
     coalesce((select group_concat(s.name, ', ') from asset_allocations a join assets s on s.id=a.asset_id and s.company_id=a.company_id where a.company_id=o.company_id and a.employee_id=o.employee_id and a.returned_at is null),'') as assetTag

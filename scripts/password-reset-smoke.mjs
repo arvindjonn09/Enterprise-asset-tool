@@ -193,8 +193,10 @@ try {
   assert.equal(pendingUser.status, "active");
   assert.equal(checked.prepare("select count(*) from audit_logs where action='password_reset_sent' and target_id='pending'").pluck().get(), 1);
   assert.equal(checked.prepare("select count(*) from audit_logs where action='password_reset_completed' and actor_user_id='pending'").pluck().get(), 1);
-  assert.equal(checked.prepare("select count(*) from audit_logs where action='password_reset_sent' and target_id='forgotten'").pluck().get(), 1);
-  assert.equal(checked.prepare("select count(*) from audit_logs where action='password_reset_completed' and actor_user_id='forgotten'").pluck().get(), 1);
+  // "forgotten" is reset twice: once sent by the administrator (has an actor) and once self-service (no actor).
+  assert.equal(checked.prepare("select count(*) from audit_logs where action='password_reset_sent' and target_id='forgotten' and actor_user_id is not null").pluck().get(), 1);
+  assert.equal(checked.prepare("select count(*) from audit_logs where action='password_reset_sent' and target_id='forgotten' and actor_user_id is null").pluck().get(), 1);
+  assert.equal(checked.prepare("select count(*) from audit_logs where action='password_reset_completed' and actor_user_id='forgotten'").pluck().get(), 2);
   checked.close();
   const oldSetup = await fetch(`${origin}/api/auth/verify-email`, {
     method: "POST", headers: { "content-type": "application/json", origin },
