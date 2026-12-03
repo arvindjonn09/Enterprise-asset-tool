@@ -23,6 +23,15 @@ export function modelsForBrand(modelsByBrand: Record<string, string[]>, brand: s
     .flatMap(([, models]) => models))].sort((a, b) => a.localeCompare(b));
 }
 
+export function adapterSerialFromNotes(notes: string) {
+  // The historical laptop CLI separated note fields with a middle dot.
+  for (const field of notes.split(/\r?\n| · /).reverse()) {
+    const value = field.match(/^\s*Adapter(?: serial(?: number)?)?:\s*(.*)$/i)?.[1].trim();
+    if (value && !/^(?:N\/?A|[-—]|Not recorded)$/i.test(value)) return value;
+  }
+  return "";
+}
+
 export const specRequiredAssetTypes = [
   "Laptop",
   "Desktop",

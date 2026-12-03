@@ -1,6 +1,17 @@
 import nodemailer from 'nodemailer';
 import { mailboxConfig } from './mailbox-settings.mjs';
 
+function inMemoryAttachment(attachment) {
+  if (attachment == null) return undefined;
+  const { filename, content, contentType } = attachment;
+  if (typeof filename !== 'string' || !/^[a-z0-9][a-z0-9_.-]{0,120}$/i.test(filename)
+      || !Buffer.isBuffer(content) || content.length === 0
+      || typeof contentType !== 'string' || !/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(contentType)) {
+    throw new Error('Invalid email attachment.');
+  }
+  return { filename, content, contentType };
+}
+
 export async function microsoftMailboxToken(config) {
   if (!config.tenantId || !config.clientId || !config.clientSecret) throw new Error('Configure Microsoft mailbox credentials.');
   const response = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(config.tenantId)}/oauth2/v2.0/token`, {
@@ -23,6 +34,9 @@ export async function sendMailboxEmail(db, companyId, kind, input) {
     if (!['onboarding', 'offboarding', 'dispatch', 'handover'].includes(workflow)) throw new Error('Invalid email workflow.');
     return sendSmtpEmail(input, workflow);
   }
+  const attachment = inMemoryAttachment(input.attachment);
+  // Leave room for base64 encoding and message metadata within Graph's inline attachment request.
+  if (attachment && attachment.content.length > 2.5 * 1024 * 1024) throw new Error('Attachment exceeds the inline Graph mail limit.');
   const token = await microsoftMailboxToken(config);
   const response = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(config.address)}/sendMail`, {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30000),
@@ -32,6 +46,12 @@ export async function sendMailboxEmail(db, companyId, kind, input) {
       body: { contentType: input.html ? 'HTML' : 'Text', content: input.html || input.text },
       toRecipients: [{ emailAddress: { address: input.to } }],
       ccRecipients: (input.cc || []).map(address => ({ emailAddress: { address } })),
+      ...(attachment ? { attachments: [{
+        '@odata.type': '#microsoft.graph.fileAttachment',
+        name: attachment.filename,
+        contentType: attachment.contentType,
+        contentBytes: attachment.content.toString('base64'),
+      }] } : {}),
     }, saveToSentItems: true }),
   });
   if (!response.ok) throw new Error(`Microsoft mailbox send failed (${response.status}). Check Mail.Send and access to ${config.address}.`);
@@ -59,8 +79,10 @@ export function smtpSettings(workflow = '') {
 
 export async function sendSmtpEmail(input, workflow = '') {
   const { from, options } = smtpSettings(workflow);
+  const attachment = inMemoryAttachment(input.attachment);
   const transport = nodemailer.createTransport(options);
   try {
-    return await transport.sendMail({ from, to: input.to, cc: input.cc || [], subject: input.subject, text: input.text, ...(input.html ? { html: input.html } : {}) });
+    return await transport.sendMail({ from, to: input.to, cc: input.cc || [], subject: input.subject, text: input.text, ...(input.html ? { html: input.html } : {}),
+      ...(attachment ? { attachments: [attachment], disableFileAccess: true, disableUrlAccess: true } : {}) });
   } finally { transport.close(); }
 }

@@ -80,7 +80,7 @@ try {
   assert.deepEqual(namedChoices('AssetModels1'), ['QA alternative model']);
   assert.deepEqual(namedChoices('AssetModels2'), ['QA model']);
   assert.deepEqual(namedChoices('AssetCurrencies'), ['AUD', 'NZD', 'USD', 'INR', 'GBP', 'EUR', 'SGD', 'AED']);
-  assert.deepEqual(namedChoices('AssetStatuses'), ['Instock', 'Reserved', 'In Repair', 'Lost', 'Stolen', 'Decommissioned']);
+  assert.deepEqual(namedChoices('AssetStatuses'), ['Instock', 'Reserved', 'In Repair', 'Lost', 'Stolen', 'Retired']);
   assert.deepEqual(namedChoices('AssetConditions'), ['New', 'Good', 'Fair', 'Damaged', 'Unusable', 'Not working']);
   assert.match(strFromU8(zip['xl/styles.xml']), /rgb="FF8DC7E8"/);
   assert.deepEqual(choices[0].slice(2), ['Column', 'Required for new assets', 'What to enter']);
@@ -234,6 +234,78 @@ try {
   const stalePreview = await updateRows([staleUpdate]);
   database.prepare('update assets set version=version+1 where id=?').run(beforeUpdate.id);
   assert.match((await updateRows([{ ...staleUpdate, __assetRevision: stalePreview.results[0].assetRevision }], false)).results[0].message, /changed after preview/);
+  for (const [suffix, status] of [['AVAILABLE', 'Available'], ['RESERVED', 'Reserved'], ['ADD-RESERVED', 'Reserved'], ['REPAIR', 'In Repair']]) {
+    const saved = await post({ action: 'saveAsset', ...base, assetType: 'Dock', serialNumber: `QA-ASSIGN-${suffix}`, status });
+    assert.equal(saved.status, 201, JSON.stringify(saved.body));
+  }
+  const reservedUpdate = { serialNumber: 'QA-ASSIGN-RESERVED', employeeEmail: recipients[0].email, condition: 'Damaged' };
+  const availableUpdate = { serialNumber: 'QA-ASSIGN-AVAILABLE', employeeEmail: recipients[1].email };
+  const assignmentPreview = await updateRows([reservedUpdate, availableUpdate]);
+  assert.equal(assignmentPreview.update, 2, JSON.stringify(assignmentPreview));
+  assert.match(assignmentPreview.results[0].message, /Assign existing device to QA Recipient/);
+  assert.equal(activeCount(), 2, 'An update preview never creates an allocation');
+  const reviewed = [reservedUpdate, availableUpdate].map((row, index) => ({ ...row, __assetRevision: assignmentPreview.results[index].assetRevision }));
+  assert.match((await updateRows([{ ...reviewed[0], employeeEmail: recipients[1].email }], false)).results[0].message, /changed after preview/);
+  assert.match((await updateRows([availableUpdate], false)).results[0].message, /changed after preview/);
+  database.prepare("update users set role='engineer' where id=?").run(userId);
+  assert.match((await updateRows([availableUpdate])).results[0].message, /permission to assign assets/);
+  database.prepare("update users set role='company_admin' where id=?").run(userId);
+  const failedBatch = await updateRows([reviewed[0], { ...availableUpdate, serialNumber: 'QA-ASSIGN-REPAIR' }], false);
+  assert.equal(failedBatch.imported, 0);
+  assert.match(failedBatch.results[1].message, /In Repair/);
+  assert.equal(activeCount(), 2, 'A failed row rolls back allocation and detail edits');
+  const assetBySerial = serial => database.prepare('select status, health from assets where serial_number=?').get(serial);
+  assert.deepEqual(assetBySerial(reservedUpdate.serialNumber), { status: 'Reserved', health: 'Good' });
+  assert.equal((await updateRows(reviewed, false)).imported, 2);
+  assert.deepEqual(assetBySerial(reservedUpdate.serialNumber), { status: 'Assigned', health: 'Damaged' });
+  assert.equal(assetBySerial(availableUpdate.serialNumber).status, 'Assigned');
+  const allocatedEmail = serial => database.prepare(`select employees.work_email
+    from asset_allocations allocations join assets on assets.id=allocations.asset_id
+    join asset_employees employees on employees.id=allocations.employee_id
+    where assets.serial_number=? and allocations.returned_at is null`).pluck().get(serial);
+  assert.equal(allocatedEmail(reservedUpdate.serialNumber), recipients[0].email);
+  assert.equal(allocatedEmail(availableUpdate.serialNumber), recipients[1].email);
+  assert.equal(activeCount(), 4);
+  assert.equal((await updateRows([availableUpdate])).skipped, 1);
+  const reservedAdd = { serialNumber: 'QA-ASSIGN-ADD-RESERVED', employeeEmail: recipients[0].email, status: 'Reserved' };
+  assert.equal((await importRows([reservedAdd], true)).update, 1);
+  assert.equal(assetBySerial(reservedAdd.serialNumber).status, 'Reserved');
+  assert.equal((await importRows([reservedAdd])).imported, 1);
+  assert.equal(assetBySerial(reservedAdd.serialNumber).status, 'Assigned');
+  assert.equal(activeCount(), 5);
+  const retireRow = { serialNumber: 'QA-RETIRE', status: 'RETIRED' };
+  const retirementAsset = await post({ action: 'saveAsset', ...base, assetType: 'Dock', serialNumber: retireRow.serialNumber,
+    notes: 'Replacement serial: OTHER · Adapter: 000082 · Asset owner: QA owner' });
+  assert.equal(retirementAsset.status, 201, JSON.stringify(retirementAsset.body));
+  const retireId = retirementAsset.body.result.id;
+  const decommissionCount = () => database.prepare('select count(*) from asset_decommissions where asset_id=?').pluck().get(retireId);
+  const retirePreview = await updateRows([retireRow]);
+  assert.deepEqual(retirePreview.results[0].changes, [{ field: 'Status', before: 'Instock', after: 'Retired' }]);
+  assert.equal(assetBySerial(retireRow.serialNumber).status, 'Available');
+  assert.match((await updateRows([retireRow], false)).results[0].message, /changed after preview/);
+  assert.match((await updateRows([{ ...retireRow, employeeEmail: recipients[0].email }])).results[0].message, /Clear Employee Email/);
+  assert.match((await updateRows([{ ...retireRow, status: 'Decommissioned' }])).results[0].message, /Use the Decommission action/);
+  assert.match((await updateRows([{ ...retireRow, serialNumber: availableUpdate.serialNumber }])).results[0].message, /unassigned Instock/);
+  assert.match((await importRows([retireRow], true)).results[0].message, /Choose Update existing assets/);
+  database.prepare("update users set role='engineer' where id=?").run(userId);
+  assert.match((await updateRows([retireRow])).results[0].message, /permission is required to retire/);
+  database.prepare("update users set role='company_admin' where id=?").run(userId);
+  const reviewedRetirement = { ...retireRow, __assetRevision: retirePreview.results[0].assetRevision };
+  assert.equal((await updateRows([reviewedRetirement, { ...retireRow, serialNumber: 'QA-ASSIGN-REPAIR' }], false)).imported, 0);
+  assert.equal(assetBySerial(retireRow.serialNumber).status, 'Available');
+  assert.equal((await updateRows([reviewedRetirement], false)).imported, 1);
+  assert.equal(assetBySerial(retireRow.serialNumber).status, 'Retired');
+  const locked = await post({ action: 'saveAsset', ...base, assetType: 'Dock', serialNumber: retireRow.serialNumber,
+    id: retireId, expectedVersion: (await list()).find(asset => asset.id === retireId).version });
+  assert.match(locked.body.error, /cannot be changed from asset editing/);
+  assert.equal(decommissionCount(), 0);
+  assert.equal((await updateRows([retireRow])).skipped, 1);
+  assert.match((await importRows([{ serialNumber: retireRow.serialNumber, employeeEmail: recipients[0].email }], true)).results[0].message, /Only Instock or Reserved/);
+  const decommission = await post({ action: 'decommission', assetId: retireId, decommissionedAt: new Date().toISOString().slice(0, 10),
+    reason: 'Obsolete / end of life', details: 'Isolated fixture', outcome: 'Recycled' });
+  assert.ok(decommission.status >= 200 && decommission.status < 300, JSON.stringify(decommission.body));
+  assert.equal(assetBySerial(retireRow.serialNumber).status, 'Decommissioned');
+  assert.equal(decommissionCount(), 1);
   const mixed = await readSheet(Buffer.from(await (await get('/api/assets?format=xlsx')).arrayBuffer()));
   const placeColumn = mixed[0].indexOf('Place'); const typeColumn = mixed[0].indexOf('Asset Type');
   assert.ok(placeColumn >= 0);
@@ -248,14 +320,19 @@ try {
   try {
     const context = await browser.newContext(); const separator = cookie.indexOf('='); await context.addCookies([{ name: cookie.slice(0, separator), value: cookie.slice(separator + 1), url: origin }]);
     const page = await context.newPage(); const errors = []; page.on('pageerror', error => errors.push(error.message));
+    const adapterSerial = page.locator('.asset-summary article', { has: page.getByText('Adapter serial number', { exact: true }) }).locator('strong');
     for (const type of ['Laptop', 'Dock']) {
       await page.goto(origin + '/assets/' + ids[type]); await page.getByRole('button', { name: 'Edit asset', exact: true }).waitFor();
       assert.equal(await page.locator('.asset-summary article > span').filter({ hasText: /^Place$/ }).count(), 0, `${type} detail hides Place`);
+      assert.equal(await adapterSerial.textContent(), 'Not recorded');
       await page.getByRole('button', { name: 'Edit asset', exact: true }).click();
       const dialog = page.getByRole('dialog'); await dialog.locator('[name=assetType]').waitFor();
       for (const selected of ['Desktop', 'Laptop', 'Dock', 'Monitor']) { await dialog.locator('[name=assetType]').selectOption(selected); assert.equal(await dialog.locator('[name=place]').count(), ['Laptop', 'Dock'].includes(selected) ? 0 : 1, `${selected} form Place policy`); }
       await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     }
+    await page.goto(origin + '/assets/' + retireId);
+    await adapterSerial.waitFor();
+    assert.equal(await adapterSerial.textContent(), '000082', 'Decommissioned asset shows the adapter from historical Notes');
     const evidence = path.resolve('.agent-evidence/screenshots', path.basename(work)); await mkdir(evidence, { recursive: true });
     for (const theme of ['dark', 'light']) for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]]) {
       await page.setViewportSize({ width, height }); await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
@@ -319,6 +396,10 @@ try {
     assert.equal(stored.purchaseCurrency, 'USD');
     assert.equal(stored.status, 'Assigned');
     assert.equal(stored.notes, 'QA import note\nAdapter serial number: 000074');
+    await page.goto(origin + '/assets/' + stored.id);
+    await adapterSerial.waitFor();
+    assert.equal(await adapterSerial.textContent(), '000074', 'The imported serial keeps its leading zeros');
+    await page.goto(origin + '/assets');
     for (const type of ['Headset', 'Mouse']) {
       await page.getByRole('button', { name: 'Bulk Import', exact: true }).click();
       await dialog.getByRole('button', { name: type, exact: true }).click();
@@ -368,6 +449,31 @@ try {
     assert.equal(updatedDock.ssd, '256 GB SSD');
     assert.equal(updatedDock.status, 'Assigned');
     assert.equal(updatedDock.storageKnown, stored.storageKnown);
+    const browserFixture = await post({ action: 'saveAsset', ...base, assetType: 'Dock', serialNumber: 'QA-RESERVED-UPLOAD', status: 'Reserved' });
+    assert.equal(browserFixture.status, 201, JSON.stringify(browserFixture.body));
+    await page.getByRole('button', { name: 'Bulk Import', exact: true }).click();
+    await dialog.getByLabel('Import mode').selectOption('update');
+    await dialog.getByRole('button', { name: 'Dock', exact: true }).click();
+    await input.setInputFiles({ name: 'reserved-update.csv', mimeType: 'text/csv', buffer: Buffer.from(
+      `Manufacturer Serial Number,Employee Email\nQA-RESERVED-UPLOAD,${recipients[1].email}`
+    ) });
+    await dialog.getByText(/Assign existing device to QA Second Recipient/).waitFor();
+    assert.equal(assetBySerial('QA-RESERVED-UPLOAD').status, 'Reserved');
+    await confirm.click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(assetBySerial('QA-RESERVED-UPLOAD').status, 'Assigned');
+    const retireFixture = await post({ action: 'saveAsset', ...base, assetType: 'Dock', serialNumber: 'QA-RETIRE-UPLOAD' });
+    assert.equal(retireFixture.status, 201, JSON.stringify(retireFixture.body));
+    await page.getByRole('button', { name: 'Bulk Import', exact: true }).click();
+    await dialog.getByLabel('Import mode').selectOption('update');
+    await dialog.getByRole('button', { name: 'Dock', exact: true }).click();
+    await input.setInputFiles({ name: 'retirement.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: await writeXlsxFile([{ sheet: 'Assets', data: [['Manufacturer Serial Number', 'Status'], ['QA-RETIRE-UPLOAD', 'RETIRED']] }]).toBuffer() });
+    await dialog.getByRole('listitem').filter({ hasText: /Status.*Instock.*Retired/ }).waitFor();
+    assert.equal(assetBySerial('QA-RETIRE-UPLOAD').status, 'Available');
+    await confirm.click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(assetBySerial('QA-RETIRE-UPLOAD').status, 'Retired');
     assert.deepEqual(errors, [], 'No browser runtime errors');
     console.log('PASS: seven workbook downloads, Excel create and update flows, named assignment conflict, legacy CSV preview, and browser screenshots.');
   } finally { await browser.close(); }

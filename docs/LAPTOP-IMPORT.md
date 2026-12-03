@@ -3,13 +3,14 @@
 Upload the converted **Assets** sheet using **Bulk Import → Laptop**. The original
 legacy register headings are not supported by the standard uploader.
 
-The laptop template permits `Decommissioned` for historical retired laptops.
-This requires asset-record and allocation/decommission permissions. Invoice and
+The laptop template permits `Retired` for historical retired laptops.
+This requires asset-record and allocation permissions. In the app, use the
+manual Decommission action to record a date, reason and final outcome. Invoice and
 warranty fields also require financial permission so they are not silently lost.
-Historical imports preserve their source and warn that retirement dates and
+The converter records the original source in Notes and warns that retirement dates and
 disposal outcomes are unknown; no disposal event or date is fabricated.
 
-The supplied register contains 840 unique serials: 243 retired (`Decommissioned`),
+The supplied register contains 840 unique serials: 243 retired (`Retired`),
 580 pending assignment (`Reserved`), 10 stock (`Instock`) and 7 missing (`Lost`).
 Original users, adapter serials, issue dates, remarks, status and purchase values
 are preserved in Notes. Purchase prices remain blank pending currency confirmation.

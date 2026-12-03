@@ -176,6 +176,33 @@ try {
   assert.equal(database.prepare("select status from assets where id = 'asset_test'").pluck().get(), 'Assigned');
   assert.throws(() => database.prepare("update assets set status = 'Available' where id = 'asset_test'").run(), /status must match/i);
 
+  const device = { action: 'saveAsset', assetType: 'Monitor', location: 'Canberra', condition: 'Good' };
+  assert.equal((await action({ ...device, id: 'asset_test', expectedVersion: 1, status: 'Retired' })).status, 400);
+  const registered = await action({ ...device, barcode: 'RET-CREATE', status: 'Retired' });
+  assert.equal(registered.status, 201);
+  const createdRetired = (await registered.json()).result.id;
+  const stocked = await action({ ...device, barcode: 'RET-EDIT', status: 'Available' });
+  assert.equal(stocked.status, 201);
+  const stockedId = (await stocked.json()).result.id;
+  database.prepare("update users set role = 'engineer' where id = ?").run(userId);
+  try {
+    const denied = await action({ ...device, id: stockedId, barcode: 'RET-EDIT', expectedVersion: 1, status: 'Retired' });
+    assert.equal(denied.status, 400);
+    assert.match((await denied.json()).error, /Allocation permission is required/);
+  } finally {
+    database.prepare("update users set role = 'company_admin' where id = ?").run(userId);
+  }
+  assert.equal((await action({ ...device, id: stockedId, barcode: 'RET-EDIT', expectedVersion: 1, status: 'Retired' })).status, 200);
+  const retiredInventory = (await (await fetch(`${origin}/api/assets`, { headers: { cookie } })).json()).assets;
+  for (const id of [createdRetired, stockedId]) {
+    const retired = retiredInventory.find(asset => asset.id === id);
+    assert.equal(retired?.status, 'Retired');
+    assert.equal(retired?.location, 'Canberra');
+  }
+  const assignment = await action({ action: 'assign', assetId: stockedId, employeeId: 'employee_test' });
+  assert.equal(assignment.status, 400);
+  assert.match((await assignment.json()).error, /Only an available asset can be assigned/);
+
   assert.equal((await action({ action: 'offboardEmployee', employeeId: 'employee_test', employeeNumber: 'EMP-1', expectedVersion: 1, endDate: '2026-08-31', requestedBy: 'Employee' })).status, 400);
   assert.equal((await action({ action: 'offboardEmployee', employeeId: 'employee_test', employeeNumber: 'EMP-1', expectedVersion: 1, endDate: '2026-08-31', ticketNumber: 'OFF-1001', requestedBy: 'Employee' })).status, 201);
   const offboarded = database.prepare(`select status,version,offboarding_ticket_number ticketNumber,offboarding_requested_by requestedBy

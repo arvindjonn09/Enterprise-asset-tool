@@ -7,6 +7,7 @@ import {
   FileText,
   Handshake,
   BookOpen,
+  BookOpenText,
   Laptop,
   LayoutDashboard,
   ShieldCheck,
@@ -24,6 +25,7 @@ export type AppNavItem = {
   group: "Home" | "Inventory" | "Operations" | "Insights" | "Administration" | "Help";
   financial?: boolean;
   administrator?: boolean;
+  knowledgeBase?: boolean;
 };
 
 export const appNavigation: AppNavItem[] = [
@@ -45,6 +47,7 @@ export const appNavigation: AppNavItem[] = [
   { href: "/notifications", label: "Notifications", icon: Bell, group: "Insights" },
   { href: "/admin", label: "Administration", icon: ShieldCheck, group: "Administration", administrator: true },
   { href: "/help-resources", label: "Help & resources", icon: BookOpen, group: "Help" },
+  { href: "/knowledge-base", label: "Knowledge base", icon: BookOpenText, group: "Help", knowledgeBase: true },
 ];
 
 export const mobilePrimaryNavigation: AppNavItem[] = [
@@ -53,9 +56,10 @@ export const mobilePrimaryNavigation: AppNavItem[] = [
   appNavigation[1],
 ];
 
-export function visibleNavigation(canAdmin: boolean, canViewFinancials: boolean, financialOnly = false) {
+export function visibleNavigation(canAdmin: boolean, canViewFinancials: boolean, financialOnly = false, canViewKnowledgeBase = false) {
   if (financialOnly) return appNavigation.filter((item) => item.href === "/financials" || item.href === "/help-resources");
-  return appNavigation.filter((item) => (!item.administrator || canAdmin) && (!item.financial || canViewFinancials));
+  return appNavigation.filter((item) => (!item.administrator || canAdmin) && (!item.financial || canViewFinancials) &&
+    (!item.knowledgeBase || canViewKnowledgeBase));
 }
 
 export function navMatches(pathname: string, href: string) {

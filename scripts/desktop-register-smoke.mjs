@@ -66,6 +66,7 @@ try {
   assert.equal(data.employees.length,0);
   assert.equal(data.allocations.length,0);
   assert.equal(data.decommissions.length,0,'Historical dates and outcomes are not invented');
+  assert.equal(data.assets.filter(a=>a.status==='Retired').length,mapped.filter(a=>a.status==='Retired').length);
   assert.equal(data.assets.filter(a=>a.status==='Reserved').length,mapped.filter(a=>a.status==='Reserved').length);
   assert.ok(data.referenceData.locationDetails.filter(l=>mapped.some(a=>a.location===l.location)).every(l=>l.isDraft===1&&!l.address&&!l.link));
   assert.ok(data.assets.every(a=>a.yearsOld),'Asset owner is optional');

@@ -3,7 +3,7 @@ import { appendMarkupInsideElement, findElement, getOrderOfSiblings, insertEleme
 import { importModelsForBrand, type assetImportCatalog } from "./asset-import-catalog";
 import { purchaseCurrencies } from "./asset-specs";
 import { conditionChoices } from "./desktop-register";
-import { columnsForAssetType, employeeImportColumns, employeeImportLimit, statusesForAssetImport, type ImportAssetType, type ImportColumn } from "./import-templates";
+import { assetImportStatuses, columnsForAssetType, employeeImportColumns, employeeImportLimit, type ImportAssetType, type ImportColumn } from "./import-templates";
 import { locationCountries, locationCountry } from "./location-address";
 
 const header = (value: string) => ({ value, fontWeight: "bold" as const, textColor: "#FFFFFF", backgroundColor: "#013965", wrap: true });
@@ -16,7 +16,7 @@ export async function assetImportWorkbook(type: ImportAssetType, catalog: Return
   const hasStorageKnown = columns.some(column => column.key === "storageKnown");
   const choiceGroups = [
     { name: "AssetTypes", title: "Asset Type", values: [type] },
-    { name: "AssetStatuses", title: "Status", values: statusesForAssetImport(type) },
+    { name: "AssetStatuses", title: "Status", values: assetImportStatuses },
     { name: "AssetConditions", title: "Condition", values: conditionChoices },
     { name: "AssetBrands", title: "Brand", values: catalog.brands },
     { name: "AssetOwners", title: "Asset Owner", values: catalog.owners },
@@ -44,9 +44,10 @@ export async function assetImportWorkbook(type: ImportAssetType, catalog: Return
       [header(`${type} bulk import`)],
       [guide("Getting started"), null, guide("Fill the Assets sheet. Choose Brand before Model Number. After changing Brand, select Model Number again. Download a fresh copy after catalogue changes.")],
       [guide("Catalogue choices"), null, guide("Dropdowns use your organisation’s Administration lists. Ask an administrator to add a missing entry before uploading.")],
-      [guide("Assign an existing device"), null, guide("Enter its serial number or barcode and the Employee Email. The asset must be in stock in Assets. Enter Instock or leave Status blank. Existing device details are kept.")],
+      [guide("Assign an existing device"), null, guide("Enter its serial number or barcode and the Employee Email. The device must be unallocated and Instock or Reserved in Assets. Enter Instock or Reserved, or leave Status blank.")],
       [guide("Create and assign a device"), null, guide("Fill in the required asset details, choose Instock, and enter the Employee Email. Check the recipient in the import preview before confirming.")],
-      [guide("Update existing assets"), null, guide("Reuse this workbook in Update existing assets mode. Match by serial number or barcode. Blank cells keep saved details. Employee Email must match the current assignee if supplied.")],
+      [guide("Update existing assets"), null, guide("Match by serial number or barcode. Blank cells keep saved details. Enter Employee Email to assign an unallocated Instock or Reserved device. For an already assigned device, use the current assignee’s email or leave it blank.")],
+      [guide("Retire an existing device"), null, guide("In Update existing assets mode, enter its serial or barcode, set Status to Retired, and leave Employee Email blank. The device must be unassigned and Instock. Record decommission separately in Assets.")],
       [guide("Column guide"), null, guide("See the Column, Required for new assets and What to enter columns on the Choices sheet.")],
     ],
   });

@@ -4,7 +4,7 @@ import { normaliseRegisterHeader, parseDisks, storageLabel } from "./desktop-reg
 const text = (value: unknown) => value instanceof Date ? value.toISOString().slice(0, 10) : String(value ?? "").trim();
 const optional = (value: unknown) => /^(na|n\/a)$/i.test(text(value)) ? "" : text(value);
 const statuses: Record<string, string> = {
-  "RETIRED": "Decommissioned", "RETIRED(MAC)": "Decommissioned",
+  "RETIRED": "Retired", "RETIRED(MAC)": "Retired",
   "USING": "Reserved", "USING(MAC)": "Reserved",
   "NEW STOCK": "Instock", "MAC STOCK": "Instock", "NEW": "Instock", "MISSING": "Lost",
 };
@@ -47,7 +47,7 @@ export function mapLaptopRegister(table: unknown[][]) {
     if (warrantyStartDate && warrantyEndDate && warrantyEndDate < warrantyStartDate) issues.push("Warranty expiry precedes warranty start; review dates.");
     const notes = [
       `Source: Laptop List.xlsx; Excel row ${index + 2}; S.NO ${raw("S.NO")}`,
-      status === "Decommissioned" ? "Retired; historical retirement date and disposal outcome are unknown." : "",
+      status === "Retired" ? "Retired; historical retirement date and disposal outcome are unknown." : "",
       status === "Reserved" ? "Assignment pending; match the source user to a verified employee." : "",
       `Original status: ${raw("Status")}`, `Source user/stock: ${raw("USER/STOCK")}`,
       `Adapter serial: ${raw("Adapter Serial Number")}`, `Issue date: ${raw("Issue Date")}`,

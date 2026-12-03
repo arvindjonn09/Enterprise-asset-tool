@@ -2,6 +2,7 @@
 
 import { ReportingManagerDetails } from "./reporting-manager-details";
 import { OrganisationLocations } from "./organisation-locations";
+import { AssetModels } from "./asset-models";
 
 import "./user-administration.css";
 
@@ -231,10 +232,7 @@ export function UserAdministration({
     }
   }
 
-  async function createReference(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setStatus("Adding reference item…");
-    const form = event.currentTarget;
+  async function saveReference(form: HTMLFormElement) {
     const response = await fetch("/api/assets", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -245,12 +243,20 @@ export function UserAdministration({
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok)
-      return setStatus(result.error || "Unable to add reference item.");
+      throw new Error(result.error || "Unable to add reference item.");
     form.reset();
     await load();
-    setStatus(
-      "Reference item added. It is now available in Asset Management selectors.",
-    );
+  }
+
+  async function createReference(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setStatus("Adding reference item…");
+    try {
+      await saveReference(event.currentTarget);
+      setStatus("Reference item added. It is now available in Asset Management selectors.");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Unable to add reference item.");
+    }
   }
 
   async function saveLocation(event: FormEvent<HTMLFormElement>, location: string) {
@@ -696,24 +702,13 @@ export function UserAdministration({
               locations={referenceData.locations} hierarchy={referenceData.locationHierarchy} details={referenceData.locationDetails}
               onAdd={event => void createReference(event)} onSave={(event, location) => void saveLocation(event, location)}
               onRemove={location => void removeReference("location", location)}
+            /> : activeGroup.type === "model" ? <AssetModels brands={referenceData.brands} modelsByBrand={referenceData.modelsByBrand}
+              onAdd={saveReference} onRemove={model => void removeReference("model", model)}
             /> : <form
               className={`reference-form ${activeGroup.type === "vendor" ? "vendor-form" : ""}`}
               onSubmit={createReference}
             >
                 <input name="type" type="hidden" value={activeGroup.type} />
-                {activeGroup.type === "model" && (
-                  <label>
-                    Asset Brand
-                    <select name="brand" required defaultValue="">
-                      <option value="" disabled>
-                        Select brand
-                      </option>
-                      {referenceData.brands.map((brand) => (
-                        <option key={brand}>{brand}</option>
-                      ))}
-                    </select>
-                  </label>
-                )}
                 <label>
                   {activeGroup.singular}
                   <input name="name" required maxLength={100} />
@@ -748,7 +743,7 @@ export function UserAdministration({
                   {activeGroup.type === "vendor" ? "Save Vendor" : `Add ${activeGroup.singular}`}
                 </button>
             </form>}
-            {activeGroup.type === "location" ? null : activeGroup.type === "vendor" ? (
+            {activeGroup.type === "location" || activeGroup.type === "model" ? null : activeGroup.type === "vendor" ? (
               <div className="vendor-directory">
                 {referenceData.vendorDetails.length ? referenceData.vendorDetails.map((vendor) => (
                   <article key={vendor.name}>
@@ -772,16 +767,8 @@ export function UserAdministration({
             ) : (
               <div className="reference-values">
               {referenceData[activeGroup.key].length ? (
-                referenceData[activeGroup.key].map((value) => {
-                  const brand =
-                    activeGroup.type === "model"
-                      ? Object.entries(referenceData.modelsByBrand).find(
-                          ([, models]) => models.includes(value),
-                        )?.[0]
-                      : "";
-                  return (
+                referenceData[activeGroup.key].map((value) => (
                     <span key={value}>
-                      {brand ? `${brand} · ` : ""}
                       {value}
                       <button
                         aria-label={`Remove ${value}`}
@@ -793,8 +780,7 @@ export function UserAdministration({
                         <X size={13} />
                       </button>
                     </span>
-                  );
-                })
+                ))
               ) : (
                 <small>None added</small>
               )}

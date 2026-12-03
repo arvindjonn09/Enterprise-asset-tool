@@ -22,6 +22,8 @@ export type Permission =
   | 'view_work_notes'
   | 'create_work_note'
   | 'edit_own_work_note'
+  | 'view_knowledge_base'
+  | 'manage_knowledge_base'
   | 'view_asset_management'
   | 'manage_asset_records'
   | 'manage_asset_allocations'
@@ -42,6 +44,10 @@ const permissionsByRole: Record<UserRole, Permission[]> = {
   it_team: ['view_asset_management', 'manage_asset_records', 'manage_asset_allocations', 'export_asset_reports', 'view_asset_financials', 'view_cost_optimisation', 'view_welcome_video'],
   financial: ['view_asset_financials', 'view_cost_optimisation', 'view_welcome_video'],
 };
+
+for (const role of ['company_admin', 'lead', 'engineer', 'it_team'] as const) {
+  permissionsByRole[role].push('view_knowledge_base', 'manage_knowledge_base');
+}
 
 export const permissionMatrix = permissionsByRole;
 

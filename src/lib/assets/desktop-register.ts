@@ -97,7 +97,7 @@ export function mapDesktopRegister(table: unknown[][]) {
     const brand = /mac mini/i.test(rawModel) ? "APPLE" : /^(lenov[ao]|m710)/i.test(rawModel) ? "LENOVO" : /^(dell|optiplex)/i.test(rawModel) ? "DELL" : /^hp\b/i.test(rawModel) ? "HP" : "";
     const model = rawModel.replace(/^Lenova\s+ThinkCenter/i, "Lenovo ThinkCentre").replace(/^DELL\s+POWER\s*EDGE/i, "Dell PowerEdge").replace(/^HP\s+PRODESK/i, "HP ProDesk");
     const sourceStatus = get("STATUS");
-    const status = /^instock$/i.test(sourceStatus) ? "Available" : /^assigned$/i.test(sourceStatus) ? "Reserved" : /^(decommised|decommissioned)$/i.test(sourceStatus) ? "Decommissioned" : "";
+    const status = /^instock$/i.test(sourceStatus) ? "Available" : /^assigned$/i.test(sourceStatus) ? "Reserved" : /^(retired|decommised|decommissioned)$/i.test(sourceStatus) ? "Retired" : "";
     const rawCondition = get("Condition");
     const condition = /not\s*(working|turning|truning)|no display/i.test(rawCondition) ? "Not working" : /^working$/i.test(rawCondition) || /returned\/working$/i.test(rawCondition) ? "Good" : "";
     const place = assetPlaces.find(p => p.toLowerCase() === get("PLACE").toLowerCase()) || "";
@@ -108,7 +108,7 @@ export function mapDesktopRegister(table: unknown[][]) {
     if (!storage.known) warnings.push({ field: "storage", message: "Disk details need confirmation." });
     if (/[/\*]/.test(get("Ram"))) warnings.push({ field: "ram", message: `Confirm RAM: ${get("Ram")}` });
     if (status === "Reserved") warnings.push({ field: "assignment", message: `Assignment pending: ${get("USER/ININSTOCK") || "unknown user"}` });
-    if (status === "Decommissioned") warnings.push({ field: "history", message: "Historical decommission date and outcome are unknown." });
+    if (status === "Retired") warnings.push({ field: "history", message: "Historical retirement date and disposal outcome are unknown." });
     if (status === "Available" && (/using|retired/i.test(rawCondition) || /^retired$/i.test(get("USER/ININSTOCK")))) warnings.push({ field: "sourceConflict", message: "Instock status conflicts with source usage or retirement notes; confirm status." });
     return { row: index + 2, assetTag: fixedAssetTag(get("Location"), brand, get("DESKTOP SERIAL NUMBER")), assetType: /power\s*edge/i.test(rawModel) ? "Server" : "Desktop", serialNumber: get("DESKTOP SERIAL NUMBER").toUpperCase(), brand, model, processor: get("Processor"), ram: get("Ram").replace(/^(\d+)\s*GB$/i, "$1 GB"), ssd: storageLabel(storage.disks, storage.known), storageDisks: storage.disks, storageKnown: storage.known, location: get("Location"), place, assetOwner: get("Asset Owner"), condition, status, invoiceNumber: get("Invoice No"), purchaseDate: get("Invoice Date"), warrantyStartDate: get("warranty start date"), warrantyEndDate: get("Warranty end date"), notes: [`Source user/destination: ${get("USER/ININSTOCK")}`, rawCondition && `Source condition: ${rawCondition}`, `Source status: ${sourceStatus}`].filter(Boolean).join("\n"), source, warnings };
   });

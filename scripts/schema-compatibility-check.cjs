@@ -33,7 +33,8 @@ const generated = vm.runInContext('getDb()', context);
 const actual = new Database('/app/data/assets.sqlite', { readonly: true, fileMustExist: true });
 const tables = generated.prepare("select name from sqlite_master where type='table' and name not like 'sqlite_%' order by name").all();
 const missing = [];
-const manifest = {};
+// Startup owns these additive tables, outside migrateAssetManagementSchema.
+const manifest = Object.fromEntries(Object.entries(context.contract).filter(([name]) => name.startsWith('kb_')));
 for (const { name } of tables) {
   const columns = generated.prepare(`pragma table_info("${name}")`).all();
   manifest[name] = columns.map(c => ({ name: c.name, type: c.type }));

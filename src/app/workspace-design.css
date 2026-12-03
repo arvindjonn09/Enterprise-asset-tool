@@ -85,7 +85,7 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .app-shell .pill.in-repair, .app-shell .pill.offboarding, .app-shell .pill.lost, .app-shell .pill.stolen, .app-shell .pill.pending { color: var(--warning); background: var(--warning-soft); }
 .app-shell .pill.error, .app-shell .pill.failed { color: var(--danger); background: var(--danger-soft); }
 .app-shell .pill.update { color: var(--info); background: var(--info-soft); }
-.app-shell .pill.decommissioned, .app-shell .pill.disposed, .app-shell .pill.inactive, .app-shell .pill.skipped { color: var(--muted); background: var(--surface-soft); }
+.app-shell .pill.retired, .app-shell .pill.decommissioned, .app-shell .pill.disposed, .app-shell .pill.inactive, .app-shell .pill.skipped { color: var(--muted); background: var(--surface-soft); }
 .app-shell .notice { background: var(--accent-soft); border-color: var(--border); border-radius: 6px; }
 .dialog { border-radius: 10px; padding: 24px; }
 .dialog .field input, .dialog .field select, .dialog .field textarea { background: var(--surface); border-radius: 6px; }

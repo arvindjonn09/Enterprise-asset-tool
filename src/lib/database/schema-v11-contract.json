@@ -1755,6 +1755,38 @@
       "type": "INTEGER"
     }
   ],
+  "kb_entries": [
+    { "name": "id", "type": "TEXT" },
+    { "name": "company_id", "type": "TEXT" },
+    { "name": "title", "type": "TEXT" },
+    { "name": "category", "type": "TEXT" },
+    { "name": "details", "type": "TEXT" },
+    { "name": "body", "type": "TEXT" },
+    { "name": "tags", "type": "TEXT" },
+    { "name": "related", "type": "TEXT" },
+    { "name": "status", "type": "TEXT" },
+    { "name": "created_by", "type": "TEXT" },
+    { "name": "created_at", "type": "TEXT" },
+    { "name": "updated_by", "type": "TEXT" },
+    { "name": "updated_at", "type": "TEXT" },
+    { "name": "search_text", "type": "TEXT" },
+    { "name": "revision", "type": "INTEGER" }
+  ],
+  "kb_entry_events": [
+    { "name": "id", "type": "TEXT" },
+    { "name": "company_id", "type": "TEXT" },
+    { "name": "entry_id", "type": "TEXT" },
+    { "name": "actor_id", "type": "TEXT" },
+    { "name": "action", "type": "TEXT" },
+    { "name": "snapshot", "type": "TEXT" },
+    { "name": "created_at", "type": "TEXT" },
+    { "name": "revision", "type": "INTEGER" }
+  ],
+  "kb_pins": [
+    { "name": "company_id", "type": "TEXT" },
+    { "name": "user_id", "type": "TEXT" },
+    { "name": "entry_id", "type": "TEXT" }
+  ],
   "schema_migrations": [
     {
       "name": "name",

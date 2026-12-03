@@ -15,7 +15,7 @@ export function getWarrantySummary(assets: WarrantyAsset[], today: string) {
   const rows = deviceTypes.map((type) => ({ type, under: 0, out: 0, unknown: 0 }));
   const byType = new Map(rows.map((row) => [row.type.toLowerCase(), row]));
   for (const asset of assets) {
-    if (["disposed", "decommissioned"].includes(asset.status.toLowerCase())) continue;
+    if (["retired", "disposed", "decommissioned"].includes(asset.status.toLowerCase())) continue;
     const row = byType.get(asset.assetType.trim().toLowerCase());
     if (!row) continue;
     const expiry = asset.warrantyEndDate.trim();

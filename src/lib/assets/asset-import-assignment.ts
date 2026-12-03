@@ -32,11 +32,15 @@ export function checkAssetImportAssignment(db: Database.Database, companyId: str
     const owner = current?.name || asset.owner;
     return { error: owner ? `This device is already assigned to ${owner}.` : "This device is already assigned to another employee." } as const;
   }
-  if (asset.status !== "Available") return { error: `This device is ${asset.status} in Assets. Only in-stock devices can be assigned.` } as const;
-  if (status && !isAssetImportInStock(status)) return { error: "Use Instock in the Status column to assign a device." } as const;
+  if (!isExistingAssetAssignable(asset.status)) return { error: `This device is ${asset.status} in Assets. Only Instock or Reserved devices can be assigned.` } as const;
+  if (status && !isExistingAssetAssignable(status)) return { error: "Use Instock or Reserved in the Status column, or leave it blank to assign an existing device." } as const;
   return { alreadyAssigned: false } as const;
 }
 
 export function isAssetImportInStock(status: string) {
   return ["instock", "available"].includes(status.toLowerCase());
+}
+
+export function isExistingAssetAssignable(status: string) {
+  return isAssetImportInStock(status) || status.toLowerCase() === "reserved";
 }

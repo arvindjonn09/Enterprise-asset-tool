@@ -12,7 +12,7 @@ export function overviewSnapshot(data:OverviewData,scope:Scope,today:string) {
   const activity=data.activityLog.filter(row=>inScope(row.location || '',hierarchy,scope));
   const total=assets.length,assigned=assets.filter(row=>row.status==='Assigned').length,available=assets.filter(row=>row.status==='Available').length;
   const attention=assets.filter(row=>['In Repair','Lost','Stolen'].includes(row.status)).length;
-  const inService=assets.filter(row=>!['Disposed','Decommissioned'].includes(row.status));
+  const inService=assets.filter(row=>!['Retired','Disposed','Decommissioned'].includes(row.status));
   const eligible=inService.filter(row=>['Available','Assigned'].includes(row.status)).length;
   const deployed=eligible ? Math.round(assigned / eligible * 100) : null;
   const overdue=allocations.filter(row=>row.expectedReturnAt && row.expectedReturnAt.slice(0,10)<today).length;

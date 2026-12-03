@@ -110,7 +110,7 @@ try {
   const insertAsset = database.prepare(`insert into assets
     (id,company_id,name,type,status,location,health,brand,model,processor,ram,ssd,serial_number,barcode,notes,created_by,updated_by,created_at,updated_at)
     values (?, ?, ?, 'Laptop','Available','Canberra','Good','Dell','Latitude','Intel i7','16 GB','512 GB',?,?,?, ?,?,?,?)`);
-  for (const number of [1, 2, 3]) {
+  for (const number of [1, 2, 3, 4]) {
     insertAsset.run(`asset_dispatch_${number}`, companyId, `LAP-D${number}`, `SECRET-SERIAL-${number}`, `SECRET-BARCODE-${number}`, `SECRET-NOTES-${number}`, userId, userId, now, now);
   }
   database.prepare("insert into companies (id,name,slug,status,created_at,updated_at) values ('foreign_company','Foreign','foreign','active',?,?)").run(now, now);
@@ -194,6 +194,20 @@ try {
   assert.equal((await post(cookie, { ...invalidEdit, reportingManagerId: "employee:foreign_employee" })).status, 400);
   assert.equal((await post(cookie, { ...invalidEdit, reportingManagerId: "foreign_manager" })).status, 400);
 
+  check = new Database(databasePath);
+  const staleAllocation = check.prepare("select allocation_id from asset_dispatch_items where dispatch_id=? and asset_id='asset_dispatch_2'").pluck().get(dispatchId);
+  check.close();
+  assert.equal((await post(cookie, { action: "return", allocationId: staleAllocation, returnedAt: now.slice(0, 10),
+    conditionAtReturn: "Good", resultingStatus: "Available", returnedLocation: "Canberra" })).status, 201);
+  const retirement = { serialNumber: "SECRET-SERIAL-2", status: "Retired" };
+  const importRetirement = rows => ({ action: "bulkImport", mode: "update", kind: "assets", assetType: "Laptop", ...rows });
+  const preview = (await (await post(cookie, importRetirement({ rows: [retirement], dryRun: true }))).json()).result;
+  assert.equal(preview.update, 1, JSON.stringify(preview));
+  const applied = (await (await post(cookie, importRetirement({
+    rows: [{ ...retirement, __assetRevision: preview.results[0].assetRevision }], dryRun: false,
+  }))).json()).result;
+  assert.equal(applied.imported, 1, JSON.stringify(applied));
+
   const updated = await post(cookie, {
     action: "updateDispatchRequest",
     id: dispatchId,
@@ -209,7 +223,7 @@ try {
   assert.equal(updatedResult.emailSent, true);
   assert.equal(messages.length, 2);
   loaded = await (await fetch(`${origin}/api/assets`, { headers: { cookie } })).json();
-  assert.equal(loaded.assets.find((item) => item.id === "asset_dispatch_2").status, "Available");
+  assert.equal(loaded.assets.find((item) => item.id === "asset_dispatch_2").status, "Retired", "Removing a stale dispatch item cannot restore a retired device to stock");
   assert.equal(loaded.dispatches.find((item) => item.id === dispatchId).devices.some((item) => item.assetId === "asset_dispatch_3"), true);
 
   const stale = await post(cookie, {
@@ -326,7 +340,7 @@ try {
     shippingAddress: "30 Failure Street",
     reportingManagerId: "employee:employee_other",
     dispatchTeamEmail: "dispatch-team@example.test",
-    assetIds: ["asset_dispatch_2"],
+    assetIds: ["asset_dispatch_4"],
   });
   assert.equal(failed.status, 201);
   const failedResult = (await failed.json()).result;

@@ -17,6 +17,7 @@ import {
   useState,
 } from "react";
 import { mobilePrimaryNavigation, navMatches, visibleNavigation } from "@/components/navigation/app-navigation";
+import { useKnowledgeNavigation } from "@/components/navigation/navigation-permissions";
 
 export function AppMobileNav({ isAdmin = false, canViewFinancials = false, financialOnly = false }: { isAdmin?: boolean; canViewFinancials?: boolean; financialOnly?: boolean }) {
   const pathname = usePathname();
@@ -25,7 +26,8 @@ export function AppMobileNav({ isAdmin = false, canViewFinancials = false, finan
   const dialogRef = useRef<HTMLElement>(null);
   const openerRef = useRef<HTMLButtonElement>(null);
   const primaryLinks = financialOnly ? visibleNavigation(false, true, true) : mobilePrimaryNavigation;
-  const moreLinks = visibleNavigation(isAdmin, canViewFinancials, financialOnly).filter((item) => !primaryLinks.some((primary) => primary.href === item.href));
+  const canViewKnowledgeBase = useKnowledgeNavigation(financialOnly);
+  const moreLinks = visibleNavigation(isAdmin, canViewFinancials, financialOnly, canViewKnowledgeBase).filter((item) => !primaryLinks.some((primary) => primary.href === item.href));
   const moreActive = moreLinks.some(({ href }) => navMatches(pathname, href));
 
   useEffect(() => {

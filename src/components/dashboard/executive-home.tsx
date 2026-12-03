@@ -126,7 +126,7 @@ export function ExecutiveHome({data,open,isAdmin=false,mode="asset"}:{data:Overv
   const tags=new Map(data.assets.map(row=>[row.id,row]));
   const overdueRows=s.allocations.filter(row=>today&&row.expectedReturnAt&&row.expectedReturnAt.slice(0,10)<today).sort((a,b)=>a.expectedReturnAt!.localeCompare(b.expectedReturnAt!));
   const soon=today?addDays(today,90):"";
-  const expiringRows=s.assets.filter(row=>!["Disposed","Decommissioned"].includes(row.status)&&today&&row.warrantyEndDate.slice(0,10)>=today&&row.warrantyEndDate.slice(0,10)<=soon).sort((a,b)=>a.warrantyEndDate.localeCompare(b.warrantyEndDate));
+  const expiringRows=s.assets.filter(row=>!["Retired","Disposed","Decommissioned"].includes(row.status)&&today&&row.warrantyEndDate.slice(0,10)>=today&&row.warrantyEndDate.slice(0,10)<=soon).sort((a,b)=>a.warrantyEndDate.localeCompare(b.warrantyEndDate));
   // Up to two records from each queue, so one busy queue cannot hide the others.
   const priorityRows=[
     ...overdueRows.slice(0,2).map(row=>({key:`o${row.assetId}`,href:"/allocations",title:[row.assetTag||tags.get(row.assetId||"")?.assetTag||"Asset",row.employeeName].filter(Boolean).join(" — "),detail:`${tags.get(row.assetId||"")?.location||"Location not recorded"} · due ${shortDate(row.expectedReturnAt!)} · ${daysBetween(row.expectedReturnAt!.slice(0,10),today)} days overdue`,pill:"Overdue",tone:"eo-pill-loss"})),

@@ -64,7 +64,7 @@ export const assetImportColumns: ImportColumn[] = [
     header: "Status",
     key: "status",
     required: true,
-    allowed: "Choose the device’s inventory status from the dropdown. Use Instock and Employee Email to assign a device on import.",
+    allowed: "Use Retired to register a retired device or to retire an unassigned Instock device in update mode. Leave Employee Email blank when retiring. Use the manual Decommission action for decommissioning.",
     example: "Instock",
   },
   {
@@ -112,16 +112,12 @@ export const assetImportColumns: ImportColumn[] = [
     example: "Company Owned",
   },
   { header: "Notes", key: "notes", allowed: "Enter other details to keep with the asset record.", example: "Charger included" },
-  { header: "Employee Email", key: "employeeEmail", allowed: "Enter an active employee’s work email to assign an in-stock device. In update mode, use the current assignee’s email or leave it blank.", example: "" },
+  { header: "Employee Email", key: "employeeEmail", allowed: "Enter an active employee’s work email to assign an unallocated Instock or Reserved device. For an already assigned device in update mode, use the current assignee’s email or leave it blank.", example: "" },
 ];
 
 export const importAssetTypes = ["Desktop", "Laptop", "Monitor", "Keyboard", "Dock", "Headset", "Mouse"] as const;
 export type ImportAssetType = typeof importAssetTypes[number];
-const importStatuses = ["Instock", "Reserved", "In Repair", "Lost", "Stolen"] as const;
-
-export function statusesForAssetImport(type: ImportAssetType) {
-  return type === "Laptop" ? [...importStatuses, "Decommissioned"] : importStatuses;
-}
+export const assetImportStatuses = ["Instock", "Reserved", "In Repair", "Lost", "Stolen", "Retired"] as const;
 
 export function columnsForAssetType(type: ImportAssetType) {
   const hasComputerSpecs = type === "Desktop" || type === "Laptop";
@@ -140,8 +136,6 @@ export function columnsForAssetType(type: ImportAssetType) {
       case "ram":
       case "ssd":
         return { ...column, requiredNote: "Recommended" };
-      case "status":
-        return type === "Laptop" ? { ...column, allowed: `${column.allowed} Use Decommissioned for a retired laptop.` } : column;
       default:
         return column;
     }

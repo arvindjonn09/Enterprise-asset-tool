@@ -16,7 +16,7 @@ const mapping=await fs.readFile('src/lib/assets/laptop-register.ts','utf8');
 vm.runInContext(stripTypeScriptTypes(mapping.replace(/^import .*;\r?\n/m,'').replace(/export /g,'')),context);
 const headers=['LAPTOP MODEL','LAPTOP SERIAL NUMBER','Location','Status','Asset Owner','Processor','Ram','Hard disk','Warranty Start','Warranty Expires','Invoice Date','Purchase Value'];
 const fixture=(status,serial='SN-1')=>['HP EliteBook',serial,'Chennai',status,'Test owner','i5','8GB','120GB / 1TB',new Date('2020-01-01T00:00:00Z'),'2021-01-01','NA',83000];
-for(const [source,status] of Object.entries({'RETIRED':'Decommissioned','RETIRED(MAC)':'Decommissioned','USING':'Reserved','USING(MAC)':'Reserved','NEW STOCK':'Instock','MAC STOCK':'Instock','NEW':'Instock','MISSING':'Lost'})) {
+for(const [source,status] of Object.entries({'RETIRED':'Retired','RETIRED(MAC)':'Retired','USING':'Reserved','USING(MAC)':'Reserved','NEW STOCK':'Instock','MAC STOCK':'Instock','NEW':'Instock','MISSING':'Lost'})) {
   const mapped=context.mapLaptopRegister([headers,fixture(source)])[0].asset;
   assert.equal(mapped.status,status);assert.equal(mapped.warrantyStartDate,'2020-01-01');
   assert.equal(mapped.ram,'8 GB');assert.equal(JSON.parse(mapped.storageDisks).length,2);
@@ -57,12 +57,14 @@ try {
   const invalid=await run([retired,{...pending,assetOwner:'Unregistered owner'}],false);assert.equal(invalid.body.result.errors,1);assert.equal(invalid.body.result.imported,0);assert.deepEqual(counts(),before,'Any row error rolls back assets, finance and audits');
   const admin=database.prepare("select id,role from users where email='laptop@example.test'").get();
   database.prepare('update users set role=? where id=?').run('engineer',admin.id);
-  const denied=await run([{...retired,warrantyStartDate:'',warrantyEndDate:''}]);assert.equal(denied.body.result.errors,1);assert.match(denied.body.result.results[0].message,/decommission permissions/);
+  const denied=await run([{...retired,warrantyStartDate:'',warrantyEndDate:''}]);assert.equal(denied.body.result.errors,1);assert.match(denied.body.result.results[0].message,/permission is required to retire/);
   database.prepare('update users set role=? where id=?').run('it_team',admin.id);
   const financialDenied=await run([pending]);assert.equal(financialDenied.body.result.errors,1);assert.match(financialDenied.body.result.results[0].message,/Financial permissions/);
   database.prepare('update users set role=? where id=?').run(admin.role,admin.id);
   const wrongType=await run([{...retired,assetType:'Desktop'}]);assert.equal(wrongType.body.result.errors,1);
-  const desktopHistorical=await run([{...retired,assetType:'Desktop'}],true,'Desktop');assert.equal(desktopHistorical.body.result.errors,1,'Historical exception is limited to laptops');
+  const desktopHistorical=await run([{...retired,assetType:'Desktop',condition:'Good',place:'Office'}],true,'Desktop');assert.equal(desktopHistorical.body.result.errors,0,JSON.stringify(desktopHistorical.body));
+  const manualOnly=await run([{...retired,status:'Decommissioned'}]);
+  assert.match(manualOnly.body.result.results[0].message,/Use the Decommission action/);
   const saved=await run([retired,pending],false);assert.equal(saved.body.result.imported,2,JSON.stringify(saved.body));
   const noOwner=await run([{...pending,serialNumber:'SN-OWNERLESS',assetOwner:''}],false);assert.equal(noOwner.body.result.imported,1,JSON.stringify(noOwner.body));
   const flagged=(await (await fetch(origin+'/api/assets',{headers:{cookie}})).json()).assets.find(a=>a.serialNumber==='SN-OWNERLESS');
@@ -77,9 +79,9 @@ try {
   assert.ok(bySpec.warnings.some(w=>w.field==='hardware'));assert.match(bySpec.notes,/Import note: Processor, RAM or storage/);
   const manualModel=await post({action:'saveAsset',...unknownModel,storageDisks:JSON.parse(unknownModel.storageDisks),storageKnown:true,serialNumber:'SN-MANUAL-2',assetOwner:'Test owner'});assert.equal(manualModel.status,400);assert.match(manualModel.body.error,/Add this brand and model/,'Manual saves still require a registered model');
   const desktopModel=await run([{...unknownModel,serialNumber:'SN-DESK',assetType:'Desktop'}],true,'Desktop');assert.equal(desktopModel.body.result.errors,1,'Standard asset imports reject unknown models');
-  const assets=database.prepare('select serial_number,status,purchase_price_minor,review_warnings,import_source from assets order by serial_number').all();
-  assert.equal(assets[0].status,'Decommissioned');assert.equal(assets[1].status,'Reserved');assert.equal(assets[0].purchase_price_minor,null);
-  assert.match(assets[0].review_warnings,/retirement date/);assert.match(assets[0].import_source,/Retired/);
+  const assets=database.prepare('select serial_number,status,purchase_price_minor,notes,review_warnings,import_source from assets order by serial_number').all();
+  assert.equal(assets[0].status,'Retired');assert.equal(assets[1].status,'Reserved');assert.equal(assets[0].purchase_price_minor,null);
+  assert.match(assets[0].notes,/retirement date/);assert.match(assets[0].notes,/RETIRED/);
   assert.equal(counts().asset_allocations,0);assert.equal(counts().asset_decommissions,0,'No fabricated historical events');
   const committed=counts();const repeat=await run([retired],false);assert.equal(repeat.body.result.errors,1);assert.equal(repeat.body.result.imported,0);assert.deepEqual(counts(),committed);
   const original=database.prepare("select * from assets where serial_number='SN-2'").get();
@@ -92,7 +94,7 @@ try {
     const table=await readSheet(workbook,'Assets');const columns=columnsForAssetType('Laptop');
     const indices=columns.map(column=>table[0].findIndex(header=>header===column.header||(column.key==='model'&&header==='Model')));
     const rows=table.slice(1).filter(row=>row.some(v=>v!==null&&String(v).trim())).map(row=>Object.fromEntries(columns.map((column,i)=>[column.key,row[indices[i]] instanceof Date?row[indices[i]].toISOString().slice(0,10):String(row[indices[i]]??'').trim()])));
-    assert.equal(rows.length,840);assert.equal(rows.filter(r=>r.status==='Decommissioned').length,243);assert.ok(rows.filter(r=>!r.assetOwner).length>=770);
+    assert.equal(rows.length,840);assert.equal(rows.filter(r=>r.status==='Retired').length,243);assert.ok(rows.filter(r=>!r.assetOwner).length>=770);
     assert.ok(rows.every(r=>!r.purchasePrice&&!r.purchaseCurrency));
     // Populate only this disposable catalogue before previewing an explicitly supplied historical file.
     const ensure=async input=>{const ref=await post({action:'saveReference',...input});assert.ok(ref.status===201||/already exists/.test(ref.body.error),JSON.stringify(ref.body));};

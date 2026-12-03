@@ -71,7 +71,7 @@ export function overviewLocationSummary(data:OverviewData,scope:Scope,type:Locat
   };
   for(const geo of hierarchy)if(matchesOverviewScope(geo,scope))group(geo);
   if(type==="assets"){
-    for(const asset of data.assets){if(assetType&&!same(asset.assetType,assetType))continue;const geo=geographyFor(asset.location,hierarchy);if(!matchesOverviewScope(geo,scope))continue;const row=group(geo);row.assets++;if(asset.status==="Assigned")row.assignedAssets++;if(asset.status==="Available")row.availableAssets++;if(["Decommissioned","Disposed"].includes(asset.status))row.retiredAssets++;}
+    for(const asset of data.assets){if(assetType&&!same(asset.assetType,assetType))continue;const geo=geographyFor(asset.location,hierarchy);if(!matchesOverviewScope(geo,scope))continue;const row=group(geo);row.assets++;if(asset.status==="Assigned")row.assignedAssets++;if(asset.status==="Available")row.availableAssets++;if(["Retired","Decommissioned","Disposed"].includes(asset.status))row.retiredAssets++;}
   }else{
     const activeEmployees=data.employees.filter(employee=>employee.status==="Active" && matchesOverviewScope(employeeGeography(employee,hierarchy),scope));
     const byEmployee=new Map(activeEmployees.map(employee=>[employee.id,group(employeeGeography(employee,hierarchy))]));

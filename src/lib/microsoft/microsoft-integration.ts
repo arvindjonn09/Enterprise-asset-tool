@@ -101,7 +101,7 @@ export function listMicrosoftIntegration(actor: SessionUser) {
     employees: database.prepare(`select id,employee_id as employeeId,full_name as fullName,coalesce(entra_object_id,'') as entraObjectId
       from asset_employees where company_id=? order by lower(full_name)`).all(actor.companyId),
     assets: database.prepare(`select id,name as assetTag,upper(coalesce(serial_number,'')) as serialNumber,coalesce(intune_device_id,'') as intuneDeviceId
-      from assets where company_id=? and status not in ('Disposed','Decommissioned') order by lower(name)`).all(actor.companyId),
+      from assets where company_id=? and status not in ('Retired','Disposed','Decommissioned') order by lower(name)`).all(actor.companyId),
   };
 }
 

@@ -41,7 +41,7 @@ const LIMIT = summaryLimits;
 export function statusGroup(status: string) {
   if (status === "Assigned") return "Assigned (users)";
   if (status === "Available") return "In stock";
-  if (status === "Decommissioned" || status === "Disposed") return "Retired";
+  if (["Retired", "Decommissioned", "Disposed"].includes(status)) return "Retired";
   return "Other (repair, reserved, lost)";
 }
 

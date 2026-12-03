@@ -5,11 +5,13 @@ import { Download, LogOut } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import { clearOfflineCache } from '@/components/pwa/pwa-runtime';
 import { navMatches, visibleNavigation } from '@/components/navigation/app-navigation';
+import { useKnowledgeNavigation } from '@/components/navigation/navigation-permissions';
 
 export function AppSidebarNav({ isAdmin = false, canViewFinancials = false, financialOnly = false }: { isAdmin?: boolean; canViewFinancials?: boolean; financialOnly?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
-  const links = visibleNavigation(isAdmin, canViewFinancials, financialOnly);
+  const canViewKnowledgeBase = useKnowledgeNavigation(financialOnly);
+  const links = visibleNavigation(isAdmin, canViewFinancials, financialOnly, canViewKnowledgeBase);
 
   async function logout() {
     await fetch('/api/auth/logout', { method: 'POST' });

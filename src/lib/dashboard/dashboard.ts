@@ -75,8 +75,8 @@ export function getDashboard(actor: SessionUser, now = new Date()) {
     if ((asset.status === "Assigned") !== activeAssetIds.has(asset.id)) add(asset, "custody-state", "Custody status disagrees", "Asset status and active allocation history do not match.");
     if (asset.warrantyStartDate && asset.warrantyEndDate && asset.warrantyEndDate < asset.warrantyStartDate) add(asset, "warranty-dates", "Invalid warranty dates", "Warranty expiry is before its start date.");
     if (asset.purchaseDate && asset.expectedReplacementDate && asset.expectedReplacementDate < asset.purchaseDate) add(asset, "replacement-date", "Invalid replacement date", "Expected replacement is before purchase.");
-    if (asset.warrantyEndDate && asset.warrantyEndDate < generatedAt.slice(0, 10) && !["Disposed", "Decommissioned"].includes(asset.status)) add(asset, "expired-warranty", "Warranty expired", `Warranty ended ${asset.warrantyEndDate}.`);
-    if (roleHasPermission(actor.role, "view_asset_financials") && !Number(asset.purchasePriceMinor) && !["Disposed", "Decommissioned"].includes(asset.status)) add(asset, "missing-financials", "Missing purchase value", "Add a purchase value or confirm that the asset has no recorded cost.");
+    if (asset.warrantyEndDate && asset.warrantyEndDate < generatedAt.slice(0, 10) && !["Retired", "Disposed", "Decommissioned"].includes(asset.status)) add(asset, "expired-warranty", "Warranty expired", `Warranty ended ${asset.warrantyEndDate}.`);
+    if (roleHasPermission(actor.role, "view_asset_financials") && !Number(asset.purchasePriceMinor) && !["Retired", "Disposed", "Decommissioned"].includes(asset.status)) add(asset, "missing-financials", "Missing purchase value", "Add a purchase value or confirm that the asset has no recorded cost.");
   }
   const hasFindings = !!database.prepare("select 1 from sqlite_master where type='table' and name='microsoft_integration_findings'").get();
   if (hasFindings) {

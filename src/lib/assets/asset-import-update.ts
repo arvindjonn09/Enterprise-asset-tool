@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type Database from "better-sqlite3";
+import { findEmployeeForAssetImport, isExistingAssetAssignable } from "./asset-import-assignment";
 import { conditionChoices, parseDisks, storageLabel, validateDisks, type AssetWarning, type StorageDisk } from "./desktop-register";
 
 type StoredDetails = {
@@ -10,7 +11,7 @@ type StoredDetails = {
 };
 const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
 
-export function planAssetImportUpdate(db: Database.Database, companyId: string, assetId: string, row: Record<string, unknown>) {
+export function planAssetImportUpdate(db: Database.Database, companyId: string, assetId: string, row: Record<string, unknown>, canAllocate: boolean) {
   const current = db.prepare(`select assets.version, assets.status, assets.owner, assets.processor, assets.ram, assets.detail,
     assets.health, assets.ssd, assets.storage_disks, assets.storage_known, assets.review_warnings,
     allocations.id as allocationId, employees.full_name as assignee, employees.work_email as assigneeEmail
@@ -21,15 +22,31 @@ export function planAssetImportUpdate(db: Database.Database, companyId: string, 
   if (!current) return { error: "This device was not found in Assets." } as const;
 
   const email = text(row.employeeEmail).toLowerCase();
-  if (email && email !== text(current.assigneeEmail).toLowerCase()) {
+  let assignment: { id: string; name: string } | undefined;
+  if (email && (current.allocationId || current.status === "Assigned") && email !== text(current.assigneeEmail).toLowerCase()) {
     const assignee = current.assignee || current.owner;
-    return { error: current.allocationId || current.status === "Assigned"
-      ? `Employee Email does not match the current assignment${assignee ? ` to ${assignee}` : ""}.`
-      : "This device is unassigned. Clear Employee Email to update its details." } as const;
+    return { error: `Employee Email does not match the current assignment${assignee ? ` to ${assignee}` : ""}.` } as const;
+  }
+  if (email && !current.allocationId && current.status !== "Assigned") {
+    if (!isExistingAssetAssignable(current.status))
+      return { error: `This device is ${current.status} in Assets. Clear Employee Email to update its details.` } as const;
+    if (!canAllocate)
+      return { error: "You do not have permission to assign assets. Clear Employee Email to update its details." } as const;
+    const recipient = findEmployeeForAssetImport(db, companyId, email);
+    if (recipient.error) return { error: recipient.error } as const;
+    assignment = recipient.employee;
   }
 
   const changes: { field: string; before: string; after: string }[] = [];
-  const patch: Partial<Record<"processor" | "ram" | "detail" | "health" | "ssd" | "storage_disks" | "storage_known" | "review_warnings", string | number>> = {};
+  const patch: Partial<Record<"status" | "processor" | "ram" | "detail" | "health" | "ssd" | "storage_disks" | "storage_known" | "review_warnings", string | number>> = {};
+  if (row.status === "Retired") {
+    if (current.allocationId || !["Available", "Retired"].includes(current.status))
+      return { error: "Only an unassigned Instock device can be retired by bulk import." } as const;
+    if (current.status === "Available") {
+      patch.status = "Retired";
+      changes.push({ field: "Status", before: "Instock", after: "Retired" });
+    }
+  }
   for (const [input, column, label] of [["processor", "processor", "Processor"], ["ram", "ram", "RAM"], ["description", "detail", "Description"], ["condition", "health", "Condition"]] as const) {
     let value = text(row[input]);
     if (!value || value === current[column]) continue;
@@ -91,9 +108,10 @@ export function planAssetImportUpdate(db: Database.Database, companyId: string, 
     const remaining = warnings.filter(warning => !resolved.has(warning.field));
     if (remaining.length !== warnings.length) patch.review_warnings = JSON.stringify(remaining);
   }
-  const revision = createHash("sha256").update(JSON.stringify([assetId, current, patch])).digest("hex");
+  const reviewed = [assetId, current, patch, ...(assignment ? [{ ...assignment, email }] : [])];
+  const revision = createHash("sha256").update(JSON.stringify(reviewed)).digest("hex");
   const previous = Object.fromEntries((Object.keys(patch) as (keyof typeof patch)[]).map(column => [column, current[column]]));
-  return { changes, revision, previous, patch, apply(actorId: string) {
+  return { changes, revision, assignment, previous, patch, apply(actorId: string) {
     const columns = Object.keys(patch).map(column => `${column} = @${column}`).join(", ");
     return db.prepare(`update assets set ${columns}, updated_by = @actorId, updated_at = @now, version = version + 1
       where id = @assetId and company_id = @companyId and version = @version`)

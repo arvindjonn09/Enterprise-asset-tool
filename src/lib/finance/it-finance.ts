@@ -113,7 +113,7 @@ export function getFinanceReport(companyId: string, yearValue: unknown, includeV
       order by al.assigned_at desc limit 1),'') as department,e.version,e.voided
     from it_finance_expenses e left join assets a on a.id=e.asset_id and a.company_id=e.company_id
     where e.company_id=? and e.invoice_date>=? and e.invoice_date<=? order by e.invoice_date desc,e.id`).all(companyId, `${year}-01-01`, `${year}-12-31`) as FinanceExpense[];
-  const totalAssets = (db.prepare("select count(*) as count from assets where company_id=? and status not in ('Disposed','Decommissioned')").get(companyId) as {count: number}).count;
+  const totalAssets = (db.prepare("select count(*) as count from assets where company_id=? and status not in ('Retired','Disposed','Decommissioned')").get(companyId) as {count: number}).count;
   return {year, currency: 'USD', locations: locations(companyId), budgets, expenses: includeVoided ? expenses : expenses.filter(row => !row.voided), totalAssets, generatedAt: new Date().toISOString()};
 }
 export function getFinanceSetup(companyId: string, year: unknown) {

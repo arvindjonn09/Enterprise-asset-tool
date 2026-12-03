@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Settings } from "lucide-react";
 import { AppMobileNav } from "@/components/navigation/app-mobile-nav";
+import { ScheduledInventoryReport } from "@/components/reporting/scheduled-inventory-report";
 
 type SettingsData = { name: string; timezone: string; warrantyReminderDays: string; dailyDigestTime: string; reminderCadenceDays: number; emailAlertsEnabled: number; inAppAlertsEnabled: number; itSupportEmail: string; version: number; welcomeVideoUpdatedAt: string | null; welcomeVideoSize: number | null };
 
@@ -130,6 +131,7 @@ export function OrganisationSettingsPage({ organisationName }: { organisationNam
       <label className="settings-check"><input name="emailAlertsEnabled" type="checkbox" defaultChecked={Boolean(settings.emailAlertsEnabled)} />Email operational alerts</label>
       <button className="primary">Save settings</button>
     </form>}
+    <ScheduledInventoryReport view="delivery" />
     {settings && <section className="admin-form welcome-video-form" aria-labelledby="welcome-video-heading">
       <div><h2 id="welcome-video-heading">Welcome video</h2><p>Upload an MP4 up to 10 MB. A short clip around 3 seconds works well. It will play for your organisation after sign-in.</p></div>
       <video key={settings.welcomeVideoUpdatedAt || "built-in"} className="welcome-video-preview" src="/api/settings/welcome-video" controls muted playsInline preload="metadata" aria-label="Current welcome video preview" />

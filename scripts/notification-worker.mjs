@@ -2,6 +2,7 @@ import { syncOnboardingMailbox } from '../src/lib/onboarding/onboarding-core.mjs
 import { generateOffboardingAlerts, syncOffboardingMailbox } from '../src/lib/offboarding/offboarding-core.mjs';
 import { mailboxConfig, migrateMailboxSettings } from '../src/lib/microsoft/mailbox-settings.mjs';
 import { sendMailboxEmail, sendSmtpEmail, smtpSettings } from '../src/lib/microsoft/microsoft-mail.mjs';
+import { deliverScheduledInventoryReports } from '../src/lib/reporting/scheduled-inventory-delivery.mjs';
 import Database from "better-sqlite3";
 
 import crypto from "node:crypto";
@@ -37,7 +38,7 @@ function generateWarrantyAlerts() {
     const owners = database.prepare("select id,email from users where company_id=? and role in ('company_admin','lead') and status='active'").all(company.id);
     for (const days of String(company.days).split(",").map(Number).filter(Number.isInteger)) {
       const due = dateAfter(days);
-      const assets = database.prepare("select id,name,warranty_end_date as warrantyEndDate from assets where company_id=? and warranty_end_date=? and status not in ('Disposed','Decommissioned')").all(company.id, due);
+      const assets = database.prepare("select id,name,warranty_end_date as warrantyEndDate from assets where company_id=? and warranty_end_date=? and status not in ('Retired','Disposed','Decommissioned')").all(company.id, due);
       for (const asset of assets) for (const owner of owners) {
         const title = `Warranty expires in ${days} days`;
         const body = `${asset.name} warranty ends ${asset.warrantyEndDate}.`;
@@ -166,5 +167,9 @@ try {
   let offboardingMail;
   try { offboardingMail = await syncOffboardingMailbox(database); } catch (error) { offboardingMail = { error: error.message }; console.error('Offboarding mailbox:', error.message); process.exitCode = 1; }
   const offboardingAlerts = generateOffboardingAlerts(database);
-  console.log(JSON.stringify({ onboardingMail, offboardingMail, offboardingAlerts, generated: generateWarrantyAlerts(), emailSent: await deliverOutbox(), teamsSent: await deliverTeamsOutbox(), at: new Date().toISOString() }));
+  const scheduledInventory = await deliverScheduledInventoryReports(database).catch(() => {
+    console.error('Unable to process scheduled inventory reports.');
+    return { error: true };
+  });
+  console.log(JSON.stringify({ onboardingMail, offboardingMail, offboardingAlerts, scheduledInventory, generated: generateWarrantyAlerts(), emailSent: await deliverOutbox(), teamsSent: await deliverTeamsOutbox(), at: new Date().toISOString() }));
 } finally { database.close(); }

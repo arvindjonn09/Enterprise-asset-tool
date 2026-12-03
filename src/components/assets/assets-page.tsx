@@ -64,12 +64,14 @@ import { ExecutiveHome } from "@/components/dashboard/executive-home";
 import type { OverviewMode } from "@/lib/dashboard/user-priorities";
 import { getWarrantyStatus } from "@/components/dashboard/warranty-summary";
 import {
+  adapterSerialFromNotes,
   assetTypes,
   modelsForBrand,
   purchaseCurrencies,
 } from "@/lib/assets/asset-specs";
 import { ReportBuilder } from "./report-builder";
 import { SummaryReportBuilder } from "./summary-report-builder";
+import { ScheduledInventoryReport } from "@/components/reporting/scheduled-inventory-report";
 
 function subscribeTheme(onChange: () => void) {
   const observer = new MutationObserver(onChange);
@@ -1017,7 +1019,7 @@ function Content({
         }}
       />
     );
-  return <Reports data={data} query={query} setQuery={setQuery} />;
+  return <Reports data={data} query={query} setQuery={setQuery} isAdmin={isAdmin} />;
 }
 
 function DispatchPage({ data, save }: { data: Data; save: (action: string, body: Record<string, unknown>) => Promise<string> }) {
@@ -1154,10 +1156,12 @@ function Reports({
   data,
   query,
   setQuery,
+  isAdmin,
 }: {
   data: Data;
   query: string;
   setQuery: (value: string) => void;
+  isAdmin: boolean;
 }) {
   const [reportType, setReportType] = useState<SummaryType>("assets");
   const hierarchy = data.referenceData.locationHierarchy;
@@ -1194,6 +1198,7 @@ function Reports({
           </a>
         ) : undefined}
       />
+      {isAdmin && <ScheduledInventoryReport view="report" />}
       <ReportBuilder
         assets={data.assets}
         peopleRows={peopleRows}
@@ -1811,7 +1816,7 @@ function Dialog({
             </Field>
             <Field label="Status">
               {editAsset &&
-              ["Assigned", "Decommissioned", "Disposed"].includes(
+              ["Assigned", "Retired", "Decommissioned", "Disposed"].includes(
                 editAsset.status,
               ) ? (
                 <input name="status" value={editAsset.status} readOnly />
@@ -1824,6 +1829,9 @@ function Dialog({
                     (value) => (
                       <option key={value} value={value}>{value === "Available" ? "Instock" : value}</option>
                     ),
+                  )}
+                  {data.permissions.canDecommission && (!editAsset || editAsset.status === "Available") && (
+                    <option value="Retired">Retired</option>
                   )}
                 </select>
               )}
@@ -2959,6 +2967,7 @@ function AssetLifecycleDetails({
         <article><span>Years old</span><strong><AssetAge start={asset.warrantyStartDate} initial={asset.yearsOld}/></strong></article>
         <article><span>Invoice date</span><strong>{formatDate(asset.purchaseDate)}</strong></article>
         <article><span>Warranty start date</span><strong>{formatDate(asset.warrantyStartDate)}</strong></article>
+        <article><span>Adapter serial number</span><strong>{adapterSerialFromNotes(asset.notes) || "Not recorded"}</strong></article>
       </div>
       {asset.warnings?.length ? <section className="asset-review-notes" aria-label="Asset data warnings"><strong><AssetWarnings warnings={asset.warnings}/> Needs review</strong>{asset.warnings.map((warning,index)=><p key={index}>{warning.message}</p>)}</section> : null}
       {current && (
@@ -3106,7 +3115,7 @@ function Detail({ label, value }: { label: string; value: string }) {
 type ImportPreview = {
   references?: Array<{type:string;name:string;action:string}>;
   mappings?: Record<string,string>;
-  summary?: {total:number;instock:number;reserved:number;decommissioned:number;servers:number};
+  summary?: {total:number;instock:number;reserved:number;retired:number;servers:number};
   results: Array<{
     row: number;
     identifier: string;
@@ -3345,8 +3354,8 @@ function Import({
         <small>
           {employees
             ? "Required: Employee Name and Email (rows without them are skipped). A missing or unknown Work Location is flagged ⚠, but the employee is still added."
-            : assetMode === "update" ? "Match the device by serial number or barcode. Edit Storage, Processor, RAM, Condition or Description. Blank cells keep the saved value. If you include Employee Email, it must match the current assignee."
-            : "New devices need Brand, Model Number, Location, Status and a serial number or barcode. To assign an existing in-stock device, enter its serial number or barcode and the Employee Email."}{" "}
+            : assetMode === "update" ? "Match by serial number or barcode. Set Status to Retired and leave Employee Email blank to retire an unassigned Instock device. To assign an unallocated Instock or Reserved device, enter Employee Email. Blank cells keep saved details."
+            : "New devices need Brand, Model Number, Location, Status and a serial number or barcode. To assign an unallocated Instock or Reserved device, enter its serial number or barcode and the Employee Email."}{" "}
           Maximum {employees ? "2,000" : "1,000"} rows.
         </small>
         {!employees && assetMode === "create" && selectedType === "Desktop" && <small className="import-file-hint">The existing desktop register, including its PowerEdge servers, is also supported.</small>}
@@ -3358,7 +3367,7 @@ function Import({
         )}
         {preview && (
           <>
-            {desktopTable && preview.summary && <p>{preview.summary.total} devices: {preview.summary.instock} Instock, {preview.summary.reserved} Reserved pending assignment, {preview.summary.decommissioned} Decommissioned; {preview.summary.servers} Servers.</p>}
+            {desktopTable && preview.summary && <p>{preview.summary.total} devices: {preview.summary.instock} Instock, {preview.summary.reserved} Reserved pending assignment, {preview.summary.retired} Retired; {preview.summary.servers} Servers.</p>}
             {preview.mappings && <details open><summary>Field mappings</summary><dl>{Object.entries(preview.mappings).map(([source,target])=><div key={source}><dt>{source}</dt><dd>{target}</dd></div>)}</dl></details>}
             {preview.references && <details><summary>Administration entries to add ({preview.references.length})</summary>{preview.references.map((reference,index)=><p key={index}>{reference.type}: {reference.name}</p>)}</details>}
             <div className="import-summary">

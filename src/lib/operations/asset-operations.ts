@@ -87,7 +87,7 @@ export function listOperations(actor: SessionUser) {
     assets: database.prepare(`select id,name as assetTag,type as assetType,coalesce(brand,'') as brand,
       coalesce(model,'') as model,upper(coalesce(barcode,'')) as barcode,
       upper(coalesce(serial_number,'')) as serialNumber,status,coalesce(location,'') as location
-      from assets where company_id=? and status not in ('Disposed','Decommissioned') order by lower(name)`).all(companyId),
+      from assets where company_id=? and status not in ('Retired','Disposed','Decommissioned') order by lower(name)`).all(companyId),
     stocktakes: database.prepare(`select stocktakes.id,stocktakes.name,stocktakes.location,stocktakes.status,
       stocktakes.started_at as startedAt,stocktakes.completed_at as completedAt,stocktakes.updated_at as updatedAt,stocktakes.version,
       count(items.id) as total,sum(case when items.result='found' then 1 else 0 end) as found,
@@ -188,7 +188,7 @@ export function createStocktake(input: Record<string, unknown>, actor: SessionUs
       (id,company_id,name,location,status,created_by,created_at,updated_at) values (?,?,?,?,'draft',?,?,?)`)
       .run(id, companyId, name, location, actor.id, now, now);
     const assets = database.prepare(`select id,coalesce(location,'') as location from assets
-      where company_id=? and lower(coalesce(location,''))=lower(?) and status not in ('Disposed','Decommissioned')`).all(companyId, location) as Array<{ id: string; location: string }>;
+      where company_id=? and lower(coalesce(location,''))=lower(?) and status not in ('Retired','Disposed','Decommissioned')`).all(companyId, location) as Array<{ id: string; location: string }>;
     const insert = database.prepare(`insert into asset_stocktake_items
       (id,company_id,stocktake_id,asset_id,expected_location,result) values (?,?,?,?,?,'pending')`);
     for (const asset of assets) insert.run(randomId("stocktake_item"), companyId, id, asset.id, asset.location);
@@ -370,7 +370,7 @@ export function openRepair(input: Record<string, unknown>, actor: SessionUser) {
   const asset = database.prepare(`select id,name,status from assets where id=? and company_id=?`).get(assetId, companyId) as { id: string; name: string; status: string } | undefined;
   if (!asset) throw new AssetManagementError("Asset not found.");
   if (asset.status === "Assigned") throw new AssetManagementError("Return the asset before opening a repair.");
-  if (["Disposed", "Decommissioned"].includes(asset.status)) throw new AssetManagementError("A retired asset cannot be repaired.");
+  if (["Retired", "Disposed", "Decommissioned"].includes(asset.status)) throw new AssetManagementError("A retired asset cannot be repaired.");
   const now = new Date().toISOString();
   const id = randomId("repair");
   database.transaction(() => {
@@ -380,8 +380,10 @@ export function openRepair(input: Record<string, unknown>, actor: SessionUser) {
     database.prepare(`insert into asset_repair_events
       (id,company_id,repair_id,actor_user_id,next_status,notes,created_at) values (?,?,?,?,?,?,?)`)
       .run(randomId("repair_event"), companyId, id, actor.id, "open", issue, now);
-    database.prepare(`update assets set status='In Repair',updated_by=?,updated_at=?,version=version+1 where id=? and company_id=?`)
+    const changed = database.prepare(`update assets set status='In Repair',updated_by=?,updated_at=?,version=version+1
+      where id=? and company_id=? and status not in ('Assigned','Retired','Disposed','Decommissioned')`)
       .run(actor.id, now, assetId, companyId);
+    if (!changed.changes) throw new AssetManagementError("The asset status changed. Review it before opening a repair.");
     audit(actor, "repair_opened", "repair", id, { assetId, title });
   })();
   notifyOwners(companyId, "repair", `Repair opened: ${asset.name}`, title, "/repairs", `repair-open:${id}`);
@@ -413,7 +415,8 @@ export function updateRepair(input: Record<string, unknown>, actor: SessionUser)
     database.prepare(`insert into asset_repair_events
       (id,company_id,repair_id,actor_user_id,previous_status,next_status,notes,created_at) values (?,?,?,?,?,?,?,?)`)
       .run(randomId("repair_event"), companyId, id, actor.id, repair.status, status, notes || null, now);
-    if (status === "repaired") database.prepare(`update assets set status='Available',updated_by=?,updated_at=?,version=version+1 where id=? and company_id=?`).run(actor.id, now, repair.assetId, companyId);
+    if (status === "repaired") database.prepare(`update assets set status='Available',updated_by=?,updated_at=?,version=version+1
+      where id=? and company_id=? and status not in ('Retired','Disposed','Decommissioned')`).run(actor.id, now, repair.assetId, companyId);
     audit(actor, "repair_status_changed", "repair", id, { status, vendor, costMinor: Math.round(cost * 100), currency }, { status: repair.status, vendor: repair.vendor, costMinor: repair.costMinor, currency: repair.currency });
   })();
   if (["repaired", "not_repairable"].includes(status)) notifyOwners(companyId, "repair", "Repair closed", `Repair status: ${status.replaceAll("_", " ")}.`, "/repairs", `repair-closed:${id}`);
@@ -441,7 +444,7 @@ export function generateWarrantyNotifications() {
       date.setUTCDate(date.getUTCDate() + days);
       const due = date.toISOString().slice(0, 10);
       const assets = database.prepare(`select id,name,warranty_end_date as warrantyEndDate from assets
-        where company_id=? and warranty_end_date=? and status not in ('Disposed','Decommissioned')`).all(item.id, due) as Array<{ id: string; name: string; warrantyEndDate: string }>;
+        where company_id=? and warranty_end_date=? and status not in ('Retired','Disposed','Decommissioned')`).all(item.id, due) as Array<{ id: string; name: string; warrantyEndDate: string }>;
       for (const asset of assets) {
         notifyOwners(item.id, "warranty", `Warranty expires in ${days} days`, `${asset.name} warranty ends ${asset.warrantyEndDate}.`, `/assets/${asset.id}`, `warranty:${asset.id}:${due}:${days}`);
         generated++;

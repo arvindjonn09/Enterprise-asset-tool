@@ -22,6 +22,7 @@ import { migrateRepairCurrency, repairCurrencySql } from "@/core/database/migrat
 import { schemaV11IsCompatible } from "../database/schema-v11-compatibility";
 import { migrateDesktopSchema } from "./desktop-schema";
 import { migrateHandoverRequests } from "@/core/database/migrations/handover-requests";
+import { migrateScheduledInventoryReport } from "@/core/database/migrations/scheduled-inventory-report";
 import { assetImportCatalog, validateAssetImportChoices } from "./asset-import-catalog";
 import { checkAssetImportAssignment, findAssetForImport, findEmployeeForAssetImport, isAssetImportInStock } from "./asset-import-assignment";
 import { planAssetImportUpdate } from "./asset-import-update";
@@ -42,6 +43,7 @@ type AssetStatus =
   | "In Repair"
   | "Lost"
   | "Stolen"
+  | "Retired"
   | "Decommissioned"
   | "Disposed";
 type AssetCondition = "New" | "Good" | "Fair" | "Damaged" | "Unusable" | "Not working";
@@ -53,6 +55,7 @@ const assetStatuses = new Set<AssetStatus>([
   "In Repair",
   "Lost",
   "Stolen",
+  "Retired",
   "Decommissioned",
   "Disposed",
 ]);
@@ -169,6 +172,7 @@ function addRevisionTriggers(database: ReturnType<typeof getDb>, tables: string[
 // stored version is already current, so existing databases (the live one) receive them without a version bump.
 function migrateLatestAdditions(database: ReturnType<typeof getDb>) {
   migrateHandoverRequests(database);
+  migrateScheduledInventoryReport(database);
   addRevisionTriggers(database, ["asset_handover_requests", "asset_handover_items", "asset_handover_events"]);
   // HR export fields kept as received from the employee bulk import.
   for (const column of ["company_code", "work_location_code", "corp_state", "corp_country"])
@@ -683,7 +687,6 @@ export function migrateAssetManagementSchema() {
       when 'Active' then 'Available'
       when 'Maintenance' then 'In Repair'
       when 'Offline' then 'Decommissioned'
-      when 'Retired' then 'Decommissioned'
       else status end;
     update assets set health = case health
       when 'Medium' then 'Fair'
@@ -1293,7 +1296,7 @@ export function getAssetManagement(actor: SessionUser) {
 export function saveManagedAsset(
   input: Record<string, unknown>,
   actor: SessionUser,
-  registerImport?: { source: Record<string, string>; warnings: AssetWarning[]; historical: boolean },
+  registerImport?: { source: Record<string, string>; warnings: AssetWarning[] },
   // Server-side only (never from request input): spreadsheet laptop rows may arrive without an owner,
   // with an unregistered brand/model or without hardware details. They import with review warnings
   // (the triangle beside the asset) instead of failing; assetWarnings() flags the blank owner itself.
@@ -1428,13 +1431,18 @@ export function saveManagedAsset(
     ) {
       pendingWarnings.push({field:"hardware", message:"Processor, RAM or storage was not recorded; confirm the hardware details."});
     }
-    if (!existing && !editableAssetStatuses.has(status as AssetStatus) && !(registerImport?.historical && status === "Decommissioned"))
+    const retiring = status === "Retired" && existing?.status !== "Retired";
+    if (retiring && !permissions.canDecommission)
+      throw new AssetManagementError("Allocation permission is required to retire assets.");
+    if (retiring && existing && existing.status !== "Available")
+      throw new AssetManagementError("Only unassigned Instock devices can be retired.");
+    if (!existing && !editableAssetStatuses.has(status as AssetStatus) && !retiring)
       throw new AssetManagementError(
         "New assets must use an operational status. Assignment and decommissioning use their dedicated actions.",
       );
     if (
       existing &&
-      ["Assigned", "Decommissioned", "Disposed"].includes(
+      ["Assigned", "Retired", "Decommissioned", "Disposed"].includes(
         String(existing.status),
       ) &&
       status !== existing.status
@@ -1445,7 +1453,7 @@ export function saveManagedAsset(
     if (
       existing &&
       editableAssetStatuses.has(existing.status as AssetStatus) &&
-      !editableAssetStatuses.has(status as AssetStatus)
+      !editableAssetStatuses.has(status as AssetStatus) && !retiring
     )
       throw new AssetManagementError(
         "Use the assignment or decommission action to change this lifecycle status.",
@@ -2117,7 +2125,7 @@ export function importDesktopRegister(input: Record<string, unknown>, actor: Ses
           if (asset.assetOwner) asset.assetOwner = reference("asset_owner",asset.assetOwner);
           const locationDetails = database.prepare("select address,link,is_draft as isDraft from asset_return_locations where company_id=? and location=? collate nocase").get(companyId,asset.location) as {address:string;link:string;isDraft:number} | undefined;
           if (!locationDetails?.address || !locationDetails.link || locationDetails.isDraft) asset.warnings.push({field:"location",message:"Location address and map link are awaiting confirmation."});
-          const saved = saveManagedAsset(asset,actor,{source:asset.source,warnings:asset.warnings,historical:asset.status === "Decommissioned"});
+          const saved = saveManagedAsset(asset,actor,{source:asset.source,warnings:asset.warnings});
           database.prepare("insert into asset_import_records(id,company_id,asset_id,source_fingerprint,source_json,created_by,created_at) values (?,?,?,?,?,?,?)")
             .run(randomId("import"),companyId,saved.id,fingerprint,JSON.stringify(asset.source),actor.id,new Date().toISOString());
           results.push({...result,action:"Create",message:`${saved.assetTag} · ${asset.assetType} · ${asset.status === "Available" ? "Instock" : asset.status}`});
@@ -2132,7 +2140,7 @@ export function importDesktopRegister(input: Record<string, unknown>, actor: Ses
   const errors = results.filter(r => r.action === "Error").length;
   return {results,references,create:results.filter(r=>r.action === "Create").length,update:0,skipped:results.filter(r=>r.action === "Skipped").length,errors,
     imported:dryRun || errors ? 0 : results.filter(r=>r.action === "Create").length,
-    summary:{total:rows.length,instock:rows.filter(r=>r.status === "Available").length,reserved:rows.filter(r=>r.status === "Reserved").length,decommissioned:rows.filter(r=>r.status === "Decommissioned").length,servers:rows.filter(r=>r.assetType === "Server").length},
+    summary:{total:rows.length,instock:rows.filter(r=>r.status === "Available").length,reserved:rows.filter(r=>r.status === "Reserved").length,retired:rows.filter(r=>r.status === "Retired").length,servers:rows.filter(r=>r.assetType === "Server").length},
     mappings:{"Invoice Date":"Invoice date","warranty start date":"Warranty start date / Years old","Warranty end date":"Warranty end date","USER/ININSTOCK":"Notes; assignment pending","DESKTOP MODEL":"Administration hardware model","DESKTOP SERIAL NUMBER":"Serial / fixed asset tag","Hard disk":"Separate storage disks"}};
 }
 
@@ -2328,6 +2336,14 @@ export function bulkImport(input: Record<string, unknown>, actor: SessionUser) {
           if (row.employeeEmail != null && typeof row.employeeEmail !== "string")
             throw new AssetManagementError("Enter a valid Employee Email.");
           const email = assignmentEmail;
+          const requestedStatus = clean(row.status).toLowerCase();
+          if (["decommissioned", "decommised", "decommissed", "disposed"].includes(requestedStatus))
+            throw new AssetManagementError("Use the Decommission action in Assets. Use Retired to take a device out of service by spreadsheet.");
+          const retiring = requestedStatus === "retired";
+          if (retiring && !permissions.canDecommission)
+            throw new AssetManagementError("Allocation permission is required to retire assets.");
+          if (retiring && email) throw new AssetManagementError("Clear Employee Email to retire this device.");
+          if (retiring) row.status = "Retired";
           if (email && !updateAssets && !permissions.canAllocate)
             throw new AssetManagementError("You do not have permission to assign assets. Clear Employee Email or ask an authorised user to import this row.");
           const recipient = email && !updateAssets ? findEmployeeForAssetImport(database, companyId, email) : null;
@@ -2348,20 +2364,24 @@ export function bulkImport(input: Record<string, unknown>, actor: SessionUser) {
             importedAssetIds.add(existing.id);
             if (clean(row.assetType) && clean(row.assetType).toLowerCase() !== existing.assetType.toLowerCase())
               throw new AssetManagementError(`This device is registered as ${existing.assetType}. Choose the matching Asset Type.`);
-            const plan = planAssetImportUpdate(database, companyId, existing.id, row);
+            const plan = planAssetImportUpdate(database, companyId, existing.id, row, permissions.canAllocate);
             if (plan.error !== undefined) throw new AssetManagementError(plan.error);
-            if (!dryRun && (plan.changes.length || row.__assetRevision) && row.__assetRevision !== plan.revision)
+            const hasChanges = Boolean(plan.changes.length || plan.assignment);
+            if (!dryRun && (hasChanges || row.__assetRevision) && row.__assetRevision !== plan.revision)
               throw new AssetManagementError("This device changed after preview. Upload the spreadsheet again to review the latest details.");
             if (!dryRun && plan.changes.length) {
               if (!plan.apply(actor.id)) throw new AssetManagementError("This device changed after preview. Upload the spreadsheet again to review the latest details.");
               audit(actor, "asset_updated", "asset", existing.id, plan.previous, plan.patch, "Bulk spreadsheet update");
             }
-            results.push({ row: rowNumber, identifier, action: plan.changes.length ? "Update" : "Skipped",
-              message: plan.changes.length ? "Review the proposed device changes." : "No changes to the editable fields.",
+            if (!dryRun && plan.assignment) assignAsset({ assetId: existing.id, employeeId: plan.assignment.id }, actor, { allowReserved: true });
+            results.push({ row: rowNumber, identifier, action: hasChanges ? "Update" : "Skipped",
+              message: plan.assignment ? `Assign existing device to ${plan.assignment.name} (${email}).` :
+                hasChanges ? "Review the proposed device changes." : "No changes to the editable fields.",
               changes: plan.changes, assetRevision: plan.revision });
             return;
           }
           if (existing) {
+            if (retiring) throw new AssetManagementError("Choose Update existing assets to retire an existing device.");
             if (!employee) throw new AssetManagementError("This serial or barcode already exists. Enter an Employee Email to assign it, or edit the device in Assets.");
             if (importedAssetIds.has(existing.id)) throw new AssetManagementError("Keep one assignment row per device. This device already appears in the spreadsheet.");
             importedAssetIds.add(existing.id);
@@ -2369,7 +2389,7 @@ export function bulkImport(input: Record<string, unknown>, actor: SessionUser) {
               throw new AssetManagementError("The serial number and barcode must both match the same existing asset when both are supplied.");
             const assignment = checkAssetImportAssignment(database, companyId, existing, employee.id, clean(row.assetType), clean(row.status));
             if (assignment.error) throw new AssetManagementError(assignment.error);
-            if (!assignment.alreadyAssigned) assignAsset({ assetId: existing.id, employeeId: employee.id }, actor);
+            if (!assignment.alreadyAssigned) assignAsset({ assetId: existing.id, employeeId: employee.id }, actor, { allowReserved: true });
             results.push({ row: rowNumber, identifier, action: assignment.alreadyAssigned ? "Skipped" : "Update", message: assignment.alreadyAssigned
               ? `This device is already assigned to ${employee.name}.`
               : `Assign existing device to ${employee.name} (${email}).` });
@@ -2382,9 +2402,6 @@ export function bulkImport(input: Record<string, unknown>, actor: SessionUser) {
           if (invalidChoice) throw new AssetManagementError(invalidChoice);
           if (employee && !isAssetImportInStock(clean(row.status)))
             throw new AssetManagementError("Use Instock in the Status column to create and assign this device.");
-          const historicalLaptop = clean(row.assetType) === "Laptop" && clean(row.status) === "Decommissioned";
-          if (historicalLaptop && !permissions.canDecommission)
-            throw new AssetManagementError("Allocation and decommission permissions are required to import retired laptops.");
           if (!permissions.canManageFinancials &&
             ["purchaseDate", "warrantyStartDate", "warrantyEndDate", "invoiceNumber", "purchasePrice", "purchaseCurrency", "vendor", "poNumber"].some(key => clean(row[key])))
             throw new AssetManagementError("Financial permissions are required to import purchase and warranty details.");
@@ -2395,19 +2412,15 @@ export function bulkImport(input: Record<string, unknown>, actor: SessionUser) {
           }
           const { id: assetId } = saveManagedAsset({ ...row, status: isAssetImportInStock(clean(row.status)) ? "Available" : row.status,
             storageDisks: disks, storageKnown: row.storageKnown === true || clean(row.storageKnown).toLowerCase() === "true" }, actor,
-            historicalLaptop ? {
-              source: Object.fromEntries(Object.entries(row).map(([key, value]) => [key, clean(value)])),
-              warnings: [{field:"history", message:"Retired laptop: historical retirement date and disposal outcome are unknown."}],
-              historical: true,
-            } : undefined, clean(row.assetType) === "Laptop");
+            undefined, clean(row.assetType) === "Laptop");
           if (employee) assignAsset({ assetId, employeeId: employee.id }, actor);
           importedAssetIds.add(assetId);
           results.push({
             row: rowNumber,
             identifier,
             action: "Create",
-            message: employee ? `Create device and assign it to ${employee.name} (${email}).` : historicalLaptop
-              ? "Retired laptop will be created as Decommissioned; historical date and disposal outcome remain unknown."
+            message: employee ? `Create device and assign it to ${employee.name} (${email}).` : retiring
+              ? "Create device with Retired status."
               : "New asset will be created.",
           });
         }
@@ -2926,10 +2939,10 @@ export function updateDispatchRequest(input: Record<string, unknown>, actor: Ses
   return database.transaction(()=>{
     const manager = dispatchManager(database, actor, input, String(dispatch.employee_id));
     for (const item of current.filter((item)=>!keep.has(item.assetId))) {
-      database.prepare(`update asset_allocations set returned_at=?,condition_at_return=condition_at_assignment,
+      const returned = database.prepare(`update asset_allocations set returned_at=?,condition_at_return=condition_at_assignment,
         return_notes='Removed from pending dispatch request',returned_location=?,received_by=?,resulting_status='Available',updated_at=?
         where id=? and company_id=? and returned_at is null`).run(now.slice(0,10),dispatch.source_location,actor.id,now,item.allocationId,companyId);
-      database.prepare("update assets set status='Available',owner=null,updated_by=?,updated_at=? where id=? and company_id=?")
+      if (returned.changes) database.prepare("update assets set status='Available',owner=null,updated_by=?,updated_at=? where id=? and company_id=?")
         .run(actor.id,now,item.assetId,companyId);
       database.prepare("delete from asset_dispatch_items where dispatch_id=? and allocation_id=? and company_id=?").run(id,item.allocationId,companyId);
     }
@@ -3249,6 +3262,7 @@ export function deleteReferenceItem(
 export function assignAsset(
   input: Record<string, unknown>,
   actor: SessionUser,
+  { allowReserved = false }: { allowReserved?: boolean } = {},
 ) {
   migrateAssetManagementSchema();
   const companyId = requireCompany(actor);
@@ -3274,10 +3288,13 @@ export function assignAsset(
       | undefined;
     if (!employee || employee.status !== "Active")
       throw new AssetManagementError("Only an active employee can receive an asset.");
-    if (!asset || asset.status !== "Available")
+    const reserved = allowReserved && asset?.status === "Reserved";
+    if (!asset || (asset.status !== "Available" && !reserved))
       throw new AssetManagementError("Only an available asset can be assigned.");
     const id = randomId("allocation");
     const now = new Date().toISOString();
+    // The allocation trigger requires Available. Release the reservation within the assignment transaction.
+    if (reserved) database.prepare("update assets set status = 'Available' where id = ? and company_id = ?").run(assetId, companyId);
     database
       .prepare(
         `insert into asset_allocations
