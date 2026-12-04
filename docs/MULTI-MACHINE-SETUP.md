@@ -68,6 +68,7 @@ The job stops without pushing if the checks fail, a company name appears in the 
 | 2026-12-02 | The PWA install prompt no longer hardcodes a package id; it reads `NEXT_PUBLIC_ANDROID_PACKAGE_NAME` (see `.env.docker.example`). |
 | 2026-12-03 | Daily sync job introduced. First automated sync brought over 68 files, including the scheduled inventory report and further laptop import changes. Eight temporary-database smokes and the `report` smoke were run against it and passed. |
 | 2026-12-04 | Merged `saas-tenancy-controlplane` (which contains `ui-consistency-pass`) into `main`: shared app shell and theme toggle, whole-form validation, generated asset tags and employee ids, shared HR email parser, ADR-001 accepted, isolation security review (CONDITIONALLY_APPROVED; conditions C1 backup encryption wiring and C2 secret vault still open), instance-admin CLI, backup encryption core. Both branches deleted. Builds and tests need Node 24: `better-sqlite3` in `node_modules` is compiled for it. |
+| 2026-12-05 | `npm test` no longer calls `test:pilot`, which the 2026-12-03 sync referenced but no script defines; if a later sync re-adds it, `npm test` fails again until the pilot smoke is brought over. `authorization-smoke` now clears `ASSETS_ORGANISATION_NAME`, because smokes that start `next dev` also load the developer's `.env.local`. |
 
 ## 6. Known gaps
 

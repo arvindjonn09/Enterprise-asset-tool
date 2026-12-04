@@ -21,6 +21,7 @@ const server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev'
     ASSETS_ADMIN_PASSWORD: password,
     ASSETS_DB_PATH: databasePath,
     ASSETS_ADMIN_BACKUP_DIR: path.join(work, 'backup'),
+    ASSETS_ORGANISATION_NAME: '', // keep .env.local from overriding the default name
     SMTP_HOST: '', SMTP_USER: '', SMTP_PASS: '', SMTP_FROM: '',
   },
   stdio: ['ignore', 'ignore', 'inherit'],
