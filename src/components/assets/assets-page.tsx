@@ -11,6 +11,7 @@ import { AccessibleDialog } from "../shared/accessible-dialog";
 import { AssetAge, AssetWarnings, DiskEditor } from "./asset-register-fields";
 import { useAssetRegister } from "./use-asset-register";
 import { compareLifecycleEvents } from "@/lib/assets/lifecycle-order.mjs";
+import { ReturnConditionFields } from "@/components/assets/return-condition-fields";
 import { assetPlaces, assetUsesPlace, conditionChoices, hardwareLabel, isDesktopRegister, storageLabel, type AssetWarning, type StorageDisk } from "@/lib/assets/desktop-register";
 
 import {
@@ -2358,20 +2359,7 @@ function Dialog({
             <Field label="Return date">
               <input name="returnedAt" type="date" defaultValue={today()} />
             </Field>
-            <Field label="Condition at return">
-              <select name="conditionAtReturn">
-                {conditionChoices.map((value) => (
-                  <option key={value}>{value}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="After return">
-              <select name="resultingStatus" defaultValue="Available">
-                <option value="Available">Keep in inventory — Instock</option>
-                <option value="In Repair">Send for repair</option>
-                <option value="Lost">Mark as lost</option>
-              </select>
-            </Field>
+            <ReturnConditionFields initialCondition={conditionChoices[0]} />
             <Field label="Returned to location">
               <ReferenceInput
                 name="returnedLocation"

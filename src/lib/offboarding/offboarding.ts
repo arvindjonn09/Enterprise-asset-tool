@@ -123,7 +123,7 @@ export function updateOffboarding(input:Record<string,unknown>,actor:Actor) {
         if(action==='returned' && !decision.received) throw new AssetManagementError('Confirm receipt of the returned device.');
         if(decision.received) {
           if(!listTaxonomy(actor).locations.includes(location)) throw new AssetManagementError('Choose the IT location receiving the device.');
-          returnAsset({allocationId:item.allocationId,returnedLocation:location,resultingStatus:'Available',conditionAtReturn:clean(decision.condition) || 'Good',returnNotes:remarks},actor);
+          returnAsset({allocationId:item.allocationId,returnedLocation:location,conditionAtReturn:clean(decision.condition) || 'Good',returnNotes:remarks},actor);
         }
         db.prepare(`insert into asset_offboarding_items values (?,?,?,?,?,?) on conflict(request_id,allocation_id) do update set received=excluded.received,remarks=excluded.remarks,returned_location=excluded.returned_location`)
           .run(row.id,companyId,item.allocationId,decision.received?1:0,remarks,location);

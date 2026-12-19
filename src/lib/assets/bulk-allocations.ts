@@ -3,6 +3,7 @@ import type { getSessionUser } from "@/lib/auth/auth-store";
 import { roleHasPermission } from "@/lib/auth/permissions";
 import { getDb } from "@/lib/database/assets-db";
 import { AssetManagementError, migrateAssetManagementSchema } from "./asset-management";
+import { blocksAssignment } from "./desktop-register";
 import { assetTypes } from "./asset-specs";
 
 type SessionUser = NonNullable<ReturnType<typeof getSessionUser>>;
@@ -79,9 +80,9 @@ export function previewBulkAllocations(input: Record<string, unknown>, actor: Se
     row.employeeId = employee.id;
     row.employeeName = employee.name;
 
-    const asset = database.prepare(`select id, name as assetTag, type as assetType, status from assets
+    const asset = database.prepare(`select id, name as assetTag, type as assetType, status, health from assets
       where company_id=? and upper(serial_number)=?`).get(actor.companyId, serialNumber) as
-      { id: string; assetTag: string; assetType: string; status: string } | undefined;
+      { id: string; assetTag: string; assetType: string; status: string; health: string } | undefined;
     if (!asset) {
       row.status = "Asset not found";
       row.message = "Add this device in Assets first, or correct its serial number.";
@@ -104,6 +105,11 @@ export function previewBulkAllocations(input: Record<string, unknown>, actor: Se
       row.message = allocation?.employeeId === employee.id
         ? "This device is already assigned to this employee."
         : `This device is already assigned to ${row.currentOwner}.`;
+      return row;
+    }
+    if (blocksAssignment(asset.health || "")) {
+      row.status = "Unavailable";
+      row.message = "This device needs repair before assignment.";
       return row;
     }
     if (asset.status !== "Available") {

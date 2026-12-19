@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type Database from "better-sqlite3";
 import { findEmployeeForAssetImport, isExistingAssetAssignable } from "./asset-import-assignment";
-import { conditionChoices, parseDisks, storageLabel, validateDisks, type AssetWarning, type StorageDisk } from "./desktop-register";
+import { blocksAssignment, conditionChoices, parseDisks, storageLabel, validateDisks, type AssetWarning, type StorageDisk } from "./desktop-register";
 
 type StoredDetails = {
   version: number; status: string; owner: string | null; allocationId: string | null;
@@ -108,6 +108,8 @@ export function planAssetImportUpdate(db: Database.Database, companyId: string, 
     const remaining = warnings.filter(warning => !resolved.has(warning.field));
     if (remaining.length !== warnings.length) patch.review_warnings = JSON.stringify(remaining);
   }
+  if (assignment && blocksAssignment(String(patch.health ?? current.health ?? "")))
+    return { error: "This device needs repair before assignment." } as const;
   const reviewed = [assetId, current, patch, ...(assignment ? [{ ...assignment, email }] : [])];
   const revision = createHash("sha256").update(JSON.stringify(reviewed)).digest("hex");
   const previous = Object.fromEntries((Object.keys(patch) as (keyof typeof patch)[]).map(column => [column, current[column]]));

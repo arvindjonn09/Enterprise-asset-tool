@@ -1,5 +1,6 @@
 "use client";
 
+import { ReturnConditionFields } from "@/components/assets/return-condition-fields";
 import { Combobox } from "@/components/shared/combobox";
 import "./handover-workspace.css";
 import { FormEvent, useMemo, useState } from "react";
@@ -17,8 +18,7 @@ export type HandoverWorkspaceData = {
 
 const statusLabels: Record<string, string> = { awaiting: "Awaiting confirmation", received: "Received", problem: "Problem reported", cancelled: "Cancelled" };
 const deliveryLabels: Record<string, string> = { posted: "Posted / courier", in_person: "In person" };
-const conditions = ["New", "Good", "Fair", "Damaged", "Unusable"];
-const returnStatuses = [["Available", "Available (instock)"], ["In Repair", "In Repair"], ["Lost", "Lost"]];
+
 const today = () => new Date().toISOString().slice(0, 10);
 const formatDate = (value: string) => value ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: value.length > 10 ? "short" : undefined }).format(new Date(value)) : "—";
 const dateOnly = (value: string) => value ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(`${value.slice(0, 10)}T00:00:00`)) : "—";
@@ -147,8 +147,7 @@ function HandoverCard({ row, items, events, locations, canManage, command }: { r
         <button type="button" aria-expanded={returning === item.allocationId} onClick={() => setReturning(returning === item.allocationId ? "" : item.allocationId)}>Returned</button>
       </span>}
       {returning === item.allocationId && <form className="repair-update handover-return" onSubmit={(event) => { event.preventDefault(); void send("returnHandoverDevice", { allocationId: item.allocationId, ...Object.fromEntries(new FormData(event.currentTarget)) }).then((saved) => { if (saved) setReturning(""); }); }}>
-        <label><span>Condition</span><select name="conditionAtReturn" defaultValue="Good">{conditions.map((value) => <option key={value}>{value}</option>)}</select></label>
-        <label><span>Status after return</span><select name="resultingStatus" defaultValue="Available">{returnStatuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        <ReturnConditionFields initialCondition="Good" />
         <label><span>Received at</span><select name="returnedLocation" defaultValue=""><option value="">Choose a location</option>{locations.map((location) => <option key={location}>{location}</option>)}</select></label>
         <label><span>Notes</span><input name="returnNotes" maxLength={1000} /></label>
         <button>Record return (IT has the device)</button>

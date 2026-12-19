@@ -27,7 +27,7 @@ import { assetImportCatalog, validateAssetImportChoices } from "./asset-import-c
 import { checkAssetImportAssignment, findAssetForImport, findEmployeeForAssetImport, isAssetImportInStock } from "./asset-import-assignment";
 import { planAssetImportUpdate } from "./asset-import-update";
 import { importAssetTypes } from "./import-templates";
-import { assetUsesPlace, assetWarnings, fixedAssetTag, mapDesktopRegister, parseDisks, registeredAssetModelCheck, storageLabel, validateDisks, yearsOld, type AssetWarning, type StorageDisk } from "./desktop-register";
+import { blocksAssignment, assetUsesPlace, assetWarnings, fixedAssetTag, mapDesktopRegister, parseDisks, registeredAssetModelCheck, storageLabel, validateDisks, yearsOld, type AssetWarning, type StorageDisk } from "./desktop-register";
 
 type SessionUser = NonNullable<ReturnType<typeof getSessionUser>>;
 type ManagedAssetRow = Record<string,string> & {
@@ -2906,12 +2906,12 @@ export function createDispatchRequest(
     throw new AssetManagementError("Only an active employee can receive a dispatch.");
   if (!database.prepare("select 1 from company_reference_items where company_id=? and type='location' and lower(name)=lower(?)").get(companyId, sourceLocation))
     throw new AssetManagementError("Choose a valid organisation location.");
-  const assets = assetIds.map((assetId) => database.prepare(`select id,name,health from assets
-    where id=? and company_id=? and status='Available' and lower(coalesce(location,''))=lower(?)`).get(assetId, companyId, sourceLocation) as { id: string; name: string; health: string } | undefined);
-  if (assets.some((asset) => !asset)) throw new AssetManagementError("Every selected device must still be available at the source location.");
   const dispatchId = randomId("dispatch");
   const now = new Date().toISOString();
   return database.transaction(() => {
+    const assets = assetIds.map((assetId) => database.prepare(`select id,name,health from assets
+      where id=? and company_id=? and status='Available' and lower(coalesce(location,''))=lower(?)`).get(assetId, companyId, sourceLocation) as { id: string; name: string; health: string } | undefined);
+    if (assets.some((asset) => !asset || blocksAssignment(asset.health || ""))) throw new AssetManagementError("Every selected device must still be available at the source location.");
     const manager = dispatchManager(database, actor, input, employeeId);
     database.prepare(`insert into asset_dispatches
       (id,company_id,employee_id,status,source_location,shipping_address,reporting_manager_id,reporting_manager_name,
@@ -2957,10 +2957,10 @@ export function updateDispatchRequest(input: Record<string, unknown>, actor: Ses
   const current=database.prepare(`select items.asset_id as assetId,items.allocation_id as allocationId from asset_dispatch_items items
     where items.dispatch_id=? and items.company_id=?`).all(id,companyId) as Array<{assetId:string;allocationId:string}>;
   const keep=new Set(assetIds), existing=new Set(current.map((item)=>item.assetId));
-  const additions=assetIds.filter((assetId)=>!existing.has(assetId)).map((assetId)=>database.prepare(`select id,name,health from assets
-    where id=? and company_id=? and status='Available' and lower(coalesce(location,''))=lower(?)`).get(assetId,companyId,dispatch.source_location) as {id:string;name:string;health:string}|undefined);
-  if (additions.some((asset)=>!asset)) throw new AssetManagementError("Every added device must still be available at the source location.");
   return database.transaction(()=>{
+    const additions=assetIds.filter((assetId)=>!existing.has(assetId)).map((assetId)=>database.prepare(`select id,name,health from assets
+      where id=? and company_id=? and status='Available' and lower(coalesce(location,''))=lower(?)`).get(assetId,companyId,dispatch.source_location) as {id:string;name:string;health:string}|undefined);
+    if (additions.some((asset)=>!asset || blocksAssignment(asset.health || ""))) throw new AssetManagementError("Every added device must still be available at the source location.");
     const manager = dispatchManager(database, actor, input, String(dispatch.employee_id));
     for (const item of current.filter((item)=>!keep.has(item.assetId))) {
       const returned = database.prepare(`update asset_allocations set returned_at=?,condition_at_return=condition_at_assignment,
@@ -3315,6 +3315,7 @@ export function assignAsset(
     const reserved = allowReserved && asset?.status === "Reserved";
     if (!asset || (asset.status !== "Available" && !reserved))
       throw new AssetManagementError("Only an available asset can be assigned.");
+    if (blocksAssignment(asset.health || "")) throw new AssetManagementError("This device needs repair before assignment.");
     const id = randomId("allocation");
     const now = new Date().toISOString();
     // The allocation trigger requires Available. Release the reservation within the assignment transaction.
@@ -3400,8 +3401,10 @@ export function returnAsset(
   if (!assetPermissions(actor).canAllocate)
     throw new AssetManagementError("You do not have permission to return assets.");
   const allocationId = clean(input.allocationId);
-  const resultingStatus = clean(input.resultingStatus) || "Available";
   const condition = clean(input.conditionAtReturn) || "Good";
+  const resultingStatus = clean(input.resultingStatus) || (blocksAssignment(condition) ? "In Repair" : "Available");
+  if (resultingStatus === "Available" && blocksAssignment(condition))
+    throw new AssetManagementError("This device cannot be returned to available stock. Choose In Repair or Lost.");
   const returnedLocation = clean(input.returnedLocation);
   if (!["Available", "In Repair", "Lost"].includes(resultingStatus))
     throw new AssetManagementError("Choose a valid resulting status.");
@@ -3454,7 +3457,7 @@ export function returnAsset(
       condition,
       returnedLocation,
     });
-    return { id: allocationId };
+    return { id: allocationId, resultingStatus };
   })();
 }
 
