@@ -1,9 +1,10 @@
+import { blocksAssignment } from "./desktop-register";
 import type Database from "better-sqlite3";
 
-type ImportAsset = { id: string; assetType: string; status: string; owner: string | null };
+type ImportAsset = { id: string; assetType: string; status: string; health: string; owner: string | null };
 
 export function findAssetForImport(db: Database.Database, companyId: string, serial: string, barcode: string) {
-  const select = "select id, type as assetType, status, owner from assets where company_id = ?";
+  const select = "select id, type as assetType, status, health, owner from assets where company_id = ?";
   const serialMatches = serial ? db.prepare(`${select} and serial_number = ? collate nocase limit 2`).all(companyId, serial) as ImportAsset[] : [];
   const barcodeMatches = barcode ? db.prepare(`${select} and barcode = ? collate nocase limit 2`).all(companyId, barcode) as ImportAsset[] : [];
   return { bySerial: serialMatches[0], byBarcode: barcodeMatches[0], ambiguous: serialMatches.length > 1 || barcodeMatches.length > 1 };
@@ -32,6 +33,7 @@ export function checkAssetImportAssignment(db: Database.Database, companyId: str
     const owner = current?.name || asset.owner;
     return { error: owner ? `This device is already assigned to ${owner}.` : "This device is already assigned to another employee." } as const;
   }
+  if (blocksAssignment(asset.health || "")) return { error: "This device needs repair before assignment." } as const;
   if (!isExistingAssetAssignable(asset.status)) return { error: `This device is ${asset.status} in Assets. Only Instock or Reserved devices can be assigned.` } as const;
   if (status && !isExistingAssetAssignable(status)) return { error: "Use Instock or Reserved in the Status column, or leave it blank to assign an existing device." } as const;
   return { alreadyAssigned: false } as const;

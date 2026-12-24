@@ -213,6 +213,9 @@ try {
   assert.equal((await action({ action: 'completeOffboarding', employeeId: 'employee_test', expectedVersion: 2 })).status, 400);
   assert.equal((await action({ action: 'decommission', assetId: 'asset_test', decommissionedAt: '2026-08-25', reason: 'Obsolete / end of life', details: 'Lifecycle test', outcome: 'Recycled' })).status, 400);
   assert.equal((await action({ action: 'return', allocationId: 'allocation_test', returnedAt: '2026-08-25', conditionAtReturn: 'Good', resultingStatus: 'Available' })).status, 400);
+  for (const conditionAtReturn of ['Unusable', 'Not working'])
+    assert.equal((await action({ action: 'return', allocationId: 'allocation_test', returnedAt: '2026-08-25', conditionAtReturn, resultingStatus: 'Available', returnedLocation: 'Sydney' })).status, 400);
+  assert.equal(database.prepare("select returned_at from asset_allocations where id='allocation_test'").pluck().get(), null);
   assert.equal((await action({ action: 'return', allocationId: 'allocation_test', returnedAt: '2026-08-25', conditionAtReturn: 'Fair', resultingStatus: 'Available', returnedLocation: 'Sydney', returnNotes: 'Inspected' })).status, 201);
   const received = database.prepare(`select allocations.returned_at returnedAt,allocations.condition_at_return conditionAtReturn,
     allocations.returned_location returnedLocation,allocations.received_by receivedBy,assets.status,assets.health,assets.location,assets.owner

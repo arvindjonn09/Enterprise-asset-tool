@@ -380,9 +380,9 @@ export async function returnHandoverDevice(input: Record<string, unknown>, actor
   if (device.returnedAt) throw new AssetManagementError("This device has already been returned.");
   const notes = clean(input.returnNotes, 1000);
   getDb().transaction(() => {
-    returnAsset({ allocationId: device.allocationId, resultingStatus: input.resultingStatus, conditionAtReturn: input.conditionAtReturn, returnedLocation: input.returnedLocation, returnNotes: notes }, actor);
+    const returned = returnAsset({ allocationId: device.allocationId, resultingStatus: input.resultingStatus, conditionAtReturn: input.conditionAtReturn, returnedLocation: input.returnedLocation, returnNotes: notes }, actor);
     bump(companyId, id, version);
-    logEvent(companyId, id, "device_returned", `${device.assetTag} received back by IT · condition ${clean(input.conditionAtReturn) || "Good"} · now ${clean(input.resultingStatus) || "Available"}${clean(input.returnedLocation) ? ` at ${clean(input.returnedLocation)}` : ""}.${notes ? ` ${notes}` : ""}`, actor.id, staffName(actor), device.allocationId);
+    logEvent(companyId, id, "device_returned", `${device.assetTag} received back by IT · condition ${clean(input.conditionAtReturn) || "Good"} · now ${returned.resultingStatus}${clean(input.returnedLocation) ? ` at ${clean(input.returnedLocation)}` : ""}.${notes ? ` ${notes}` : ""}`, actor.id, staffName(actor), device.allocationId);
   })();
   await sendNotice(companyId, id, `${device.assetTag} returned to IT`, notes, true, actor.id, staffName(actor));
   return { id, version: version + 1 };

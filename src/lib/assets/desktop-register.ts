@@ -6,6 +6,10 @@ export type AssetWarning = { field: string; message: string };
 export const assetPlaces = ["Instock", "Office", "Home"] as const;
 export const conditionChoices = ["New", "Good", "Fair", "Damaged", "Unusable", "Not working"] as const;
 
+export function blocksAssignment(condition: string) {
+  return ["unusable", "not working"].includes(condition.trim().toLowerCase());
+}
+
 export function fixedAssetTag(location: string, brand: string, serial: string) {
   return `${location.trim().replace(/[^\p{L}]/gu, "").slice(0, 3)}-${brand.trim()}-${serial.trim()}`.toUpperCase();
 }

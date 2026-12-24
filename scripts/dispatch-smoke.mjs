@@ -159,6 +159,17 @@ try {
   assert.equal((await post(cookie, { ...reuse, employeeId: "employee_other" })).status, 400,
     "Another employee cannot dispatch this assignment");
 
+  for (const assetId of ["asset_dispatch_3", "asset_dispatch_7"]) {
+    const blocked = new Database(databasePath);
+    blocked.prepare("update assets set health='Unusable' where id=?").run(assetId);
+    const refused = await post(cookie, { ...reuse, assetIds: [assetId] });
+    assert.equal(refused.status, 400);
+    assert.match((await refused.json()).error, /needs repair/);
+    assert.equal(blocked.prepare("select count(*) from asset_dispatches where company_id=?").pluck().get(companyId), 0);
+    blocked.prepare("update assets set health='Good' where id=?").run(assetId);
+    blocked.close();
+  }
+
   const created = await post(cookie, {
     action: "createDispatchRequest",
     employeeId: "employee_dispatch",

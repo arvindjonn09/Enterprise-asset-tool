@@ -37,7 +37,7 @@ import { assetModelCategories, assetModelKey, inferAssetModelCategory, modelName
 import { assetModelIsReferenced, listAssetModelCatalogue, modelCategoryColumns, modelCategorySql } from "./asset-model-catalogue";
 import { migrateAssetModelCategory } from "@/core/database/migrations/asset-model-category";
 import { importAssetTypes } from "./import-templates";
-import { assetUsesPlace, assetWarnings, fixedAssetTag, mapDesktopRegister, parseDisks, registeredAssetModelCheck, storageLabel, validateDisks, yearsOld, type AssetWarning, type StorageDisk } from "./desktop-register";
+import { blocksAssignment, assetUsesPlace, assetWarnings, fixedAssetTag, mapDesktopRegister, parseDisks, registeredAssetModelCheck, storageLabel, validateDisks, yearsOld, type AssetWarning, type StorageDisk } from "./desktop-register";
 
 type SessionUser = NonNullable<ReturnType<typeof getSessionUser>>;
 type ManagedAssetRow = Record<string,string> & {
@@ -2800,6 +2800,7 @@ function addDispatchDevices(database: ReturnType<typeof getDb>, companyId: strin
   for (const assetId of assetIds) {
     const asset = eligible.get(companyId, assetId, location, employeeId) as {health:string; allocationId:string|null} | undefined;
     if (!asset) throw new AssetManagementError("Choose an in-stock device or an unshipped device assigned to this employee at the source location.");
+    if (blocksAssignment(asset.health || "")) throw new AssetManagementError("This device needs repair before assignment.");
     const allocationId = asset.allocationId ?? randomId("allocation");
     if (!asset.allocationId) {
       database.prepare(`insert into asset_allocations
@@ -3278,6 +3279,7 @@ export function assignAsset(
     const reserved = allowReserved && asset?.status === "Reserved";
     if (!asset || (asset.status !== "Available" && !reserved))
       throw new AssetManagementError("Only an available asset can be assigned.");
+    if (blocksAssignment(asset.health || "")) throw new AssetManagementError("This device needs repair before assignment.");
     const id = randomId("allocation");
     const now = new Date().toISOString();
     // The allocation trigger requires Available. Release the reservation within the assignment transaction.
@@ -3363,8 +3365,10 @@ export function returnAsset(
   if (!assetPermissions(actor).canAllocate)
     throw new AssetManagementError("You do not have permission to return assets.");
   const allocationId = clean(input.allocationId);
-  const resultingStatus = clean(input.resultingStatus) || "Available";
   const condition = clean(input.conditionAtReturn) || "Good";
+  const resultingStatus = clean(input.resultingStatus) || (blocksAssignment(condition) ? "In Repair" : "Available");
+  if (resultingStatus === "Available" && blocksAssignment(condition))
+    throw new AssetManagementError("This device cannot be returned to available stock. Choose In Repair or Lost.");
   const returnedLocation = clean(input.returnedLocation);
   if (!["Available", "In Repair", "Lost"].includes(resultingStatus))
     throw new AssetManagementError("Choose a valid resulting status.");
@@ -3417,7 +3421,7 @@ export function returnAsset(
       condition,
       returnedLocation,
     });
-    return { id: allocationId };
+    return { id: allocationId, resultingStatus };
   })();
 }
 
