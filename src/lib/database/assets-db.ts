@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import Database from 'better-sqlite3';
 import type { getSessionUser } from '@/lib/auth/auth-store';
 import { resolveWritableDbPath } from '@/lib/database/db-path';
+import { migrateAssetModelUniqueness } from '@/core/database/migrations/asset-model-uniqueness';
 import { migrateLocationHierarchy } from '@/core/database/migrations/location-hierarchy';
 
 type SessionUser = NonNullable<ReturnType<typeof getSessionUser>>;
@@ -45,8 +46,7 @@ export function getDb() {
         vendor_location text,
         vendor_contact_number text,
         created_by text,
-        created_at text not null,
-        unique(company_id, type, name)
+        created_at text not null
       );
     `);
     const referenceTable = db.prepare("select sql from sqlite_master where type = 'table' and name = 'company_reference_items'").get() as { sql: string };
@@ -85,27 +85,12 @@ export function getDb() {
     if (!referenceColumns.some((column) => column.name === 'vendor_gst_details')) db.exec('alter table company_reference_items add column vendor_gst_details text');
     if (!referenceColumns.some((column) => column.name === 'vendor_location')) db.exec('alter table company_reference_items add column vendor_location text');
     if (!referenceColumns.some((column) => column.name === 'vendor_contact_number')) db.exec('alter table company_reference_items add column vendor_contact_number text');
-    // Rebuild the CHECK constraint without renaming the original table: preserve
-    // financial foreign-key targets, reference versions, indexes and triggers.
-    const currentReference = db.prepare("select sql from sqlite_master where name='company_reference_items'").get() as { sql: string };
-    if (!currentReference.sql.includes("'asset_owner'")) {
-      const objects = db.prepare("select sql from sqlite_master where tbl_name='company_reference_items' and type in ('index','trigger') and sql is not null").all() as Array<{ sql: string }>;
-      const columns = (db.prepare('pragma table_info(company_reference_items)').all() as Array<{ name: string }>).map(c => `"${c.name}"`).join(',');
-      db.pragma('foreign_keys = OFF');
-      db.pragma('legacy_alter_table = ON');
-      try {
-        db.transaction(() => {
-          db!.exec(currentReference.sql.replace(/CREATE TABLE(?: IF NOT EXISTS)?\s+["`]?company_reference_items["`]?/i, 'CREATE TABLE company_reference_items_new').replace("'vendor_employee'", "'vendor_employee','asset_owner'"));
-          db!.exec(`insert into company_reference_items_new (${columns}) select ${columns} from company_reference_items;
-            drop table company_reference_items;
-            alter table company_reference_items_new rename to company_reference_items;`);
-          objects.forEach(object => db!.exec(object.sql));
-          if ((db!.pragma('foreign_key_check') as unknown[]).length) throw new Error('Reference migration would break a foreign key.');
-        })();
-      } finally {
-        db.pragma('legacy_alter_table = OFF');
-        db.pragma('foreign_keys = ON');
-      }
+    try {
+      migrateAssetModelUniqueness(db);
+    } catch (error) {
+      db.close();
+      db = undefined;
+      throw error;
     }
   }
   return db;
@@ -139,10 +124,10 @@ export function listTaxonomy(actor: SessionUser) {
   const modelBrands = rows.filter((item) => item.type === 'model').reduce<Record<string, string[]>>((all, item) => {
     (all[item.parentName] ||= []).push(item.name);
     return all;
-  }, {});
+  }, Object.create(null));
 
   return {
-    locationHierarchy: getDb().prepare(`select r.name as location, coalesce(h.region,'APAC') as region,
+    locationHierarchy: getDb().prepare(`select r.name as location, coalesce(h.region,'APAC') as region, h.region is null as missingRegion,
       coalesce(h.country,'') as country, coalesce(h.area,'') as area
       from company_reference_items r left join company_location_hierarchy h
       on h.company_id=r.company_id and h.location=r.name collate nocase

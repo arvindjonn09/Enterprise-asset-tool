@@ -59,7 +59,7 @@ export function NewHandoverForm({ workspace, assets, locations, onSave }: { work
     const form = new FormData(event.currentTarget);
     setSaving(true);
     const saved = await onSave({
-      employeeId, delivery: form.get("delivery"), location: form.get("location"), notes: form.get("notes"),
+      draftOnly: true, employeeId, delivery: form.get("delivery"), location: form.get("location"), notes: form.get("notes"),
       devices: chosen.map((asset) => ({ assetId: asset.id, expectedReturnAt: selected[asset.id].temporary ? selected[asset.id].returnBy : "" })),
     });
     setSaving(false);
@@ -75,14 +75,14 @@ export function NewHandoverForm({ workspace, assets, locations, onSave }: { work
       {!employee && <div className="handover-employee handover-employee-placeholder"><p className="form-help-text">Choose an employee to see their work email, the reporting manager who will be copied, and their current devices.</p></div>}
       {employee && <div className="handover-employee">
         <p><strong>{employee.fullName}</strong> · {employee.email || "No work email — the confirmation link cannot be sent; record receipt in person."}</p>
-        <p>{employee.managerEmail ? `Reporting manager: ${employee.managerName || employee.managerEmail} (${employee.managerEmail}) will be copied.` : "No reporting manager email — the manager will not be copied."}</p>
+        <p>{employee.managerEmail ? `Reporting manager for the staff email: ${employee.managerName || employee.managerEmail} (${employee.managerEmail})` : "No reporting manager email is recorded."}</p>
         <h3>Current devices</h3>
         {current.length ? <ul className="compact-list">{current.map((row) => <li key={row.allocationId}><span><strong>{row.assetTag}</strong><small>{row.assetType} · assigned {dateOnly(row.assignedAt)}</small></span><span className={`handover-term ${row.expectedReturnAt ? "temporary" : ""}`}>{deviceTerm(row.expectedReturnAt)}</span></li>)}</ul> : <p className="form-help-text">No devices are currently assigned.</p>}
       </div>}
     </fieldset>
 
     <fieldset className="wide">
-      <legend>2. Devices to issue</legend>
+      <legend>2. Devices to issue{chosen.length > 0 && " · " + chosen.length + " selected"}</legend>
       <label><span>Search instock devices</span><input type="search" value={assetQuery} onChange={(event) => setAssetQuery(event.target.value)} placeholder="Asset tag, type, model, serial or location" /></label>
       <div className="handover-device-picker" role="group" aria-label="Instock devices">
         {available.slice(0, 50).map((asset) => <label key={asset.id} className="handover-check"><input type="checkbox" checked={Boolean(selected[asset.id])} onChange={(event) => toggle(asset.id, event.target.checked)} /><span>{deviceLabel(asset)}</span></label>)}
@@ -107,13 +107,13 @@ export function NewHandoverForm({ workspace, assets, locations, onSave }: { work
           <label className="handover-check"><input type="radio" name="delivery" value="posted" required checked={delivery === "posted"} onChange={() => setDelivery("posted")} />Posted / courier</label>
           <label className="handover-check"><input type="radio" name="delivery" value="in_person" required checked={delivery === "in_person"} onChange={() => setDelivery("in_person")} />In person</label>
         </div></div>
-        <label><span>Location</span><select name="location" required value={location} onChange={(event) => setLocation(event.target.value)}><option value="">Choose a location</option>{locations.map((location) => <option key={location}>{location}</option>)}</select></label>
+        <label><span>Location</span><select name="location" aria-label="Location" required value={location} onChange={(event) => setLocation(event.target.value)}><option value="">Choose a location</option>{locations.map((location) => <option key={location}>{location}</option>)}</select></label>
       </div>
       <label><span>Notes (optional, shown to the employee)</span><textarea name="notes" maxLength={2000} placeholder="For example: replacement while the laptop is repaired" /></label>
     </fieldset>
     {!locations.length && <small className="form-help">Add a location in Administration before creating a handover.</small>}
-    <button className="primary" disabled={saving || Boolean(missing) || !locations.length} aria-describedby={missing ? "handover-save-blocked" : undefined}>{saving ? "Saving…" : "Save and send"}</button>
-    {missing && locations.length > 0 && <p id="handover-save-blocked" className="action-hint">To save and send, {missing}.</p>}
+    <button className="primary" disabled={saving || Boolean(missing) || !locations.length} aria-describedby={missing ? "handover-save-blocked" : undefined}>{saving ? "Saving…" : "Save and review email"}</button>
+    {missing && locations.length > 0 && <p id="handover-save-blocked" className="action-hint">To save and review the email, {missing}.</p>}
   </form>;
 }
 
@@ -129,9 +129,9 @@ function HandoverCard({ row, items, events, locations, canManage, command }: { r
   const open = row.status === "awaiting" || row.status === "problem";
   const base = { id: row.id, expectedVersion: row.version };
   const send = (action: string, extra: Record<string, unknown>) => command(action, { ...base, ...extra });
-  const formSubmit = (action: string) => (event: FormEvent<HTMLFormElement>) => {
+  const formSubmit = (action: string, extra: Record<string, unknown> = {}) => (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    void send(action, Object.fromEntries(new FormData(event.currentTarget)));
+    void send(action, { ...Object.fromEntries(new FormData(event.currentTarget)), ...extra });
   };
   return <article className="operation-card handover-card">
     <div className="card-heading"><div><h2>{row.employeeName}</h2><p>{deliveryLabels[row.delivery] || row.delivery}{row.location ? ` · ${row.location}` : ""} · Issued {formatDate(row.createdAt)}</p></div><span className={`operation-status handover-${row.status}`}>{statusLabels[row.status] || row.status}</span></div>
@@ -160,10 +160,12 @@ function HandoverCard({ row, items, events, locations, canManage, command }: { r
         <input name="notes" required={row.status === "problem"} maxLength={1000} placeholder={row.status === "problem" ? "Resolution note (required)" : "Notes (optional)"} aria-label="Notes" />
         <button>Mark received</button>
       </form></details>
-      {row.employeeEmail && <details><summary>Resend confirmation link</summary><form className="witness-form" onSubmit={formSubmit("resendHandoverLink")}>
+      {row.employeeEmail && <details><summary>Prepare new confirmation email</summary><form className="witness-form" onSubmit={formSubmit("resendHandoverLink", { draftOnly: true })}>
         <input name="notes" required={row.status === "problem"} maxLength={1000} placeholder={row.status === "problem" ? "Resolution note (required)" : "Notes (optional)"} aria-label="Notes" />
-        <button>Send a new link</button>
+        <small className="handover-meta">Preparing a new link invalidates the previous one.</small>
+        <button>Review new link email</button>
       </form></details>}
+      <button className="handover-staff-review" type="button" onClick={() => void send("reviewHandoverStaffEmail", {})}>Review staff email</button>
       <details><summary>Cancel handover</summary><form className="witness-form" onSubmit={formSubmit("cancelHandover")}>
         <input name="notes" required maxLength={1000} placeholder="Reason for cancelling (required)" aria-label="Reason for cancelling" />
         <button>Cancel handover</button>

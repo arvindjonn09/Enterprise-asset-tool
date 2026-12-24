@@ -33,6 +33,7 @@ globalThis.fetch = async (input, init) => {
  const url = String(input instanceof Request ? input.url : input);
  if(url.startsWith('https://login.microsoftonline.com/')) return Response.json({access_token:'test-token'});
  if(url.startsWith('https://graph.microsoft.com/')) return native('http://127.0.0.1:${graphPort}'+new URL(url).pathname,init);
+ if(new URL(url).hostname !== '127.0.0.1') throw new Error('External request blocked by the dispatch test');
  return native(input,init);
 };`);
 
@@ -47,6 +48,7 @@ const server = spawn(
       ASSETS_ADMIN_EMAIL: "dispatch@example.test",
       ASSETS_ADMIN_PASSWORD: "Dispatch-Smoke-7!",
       ASSETS_DB_PATH: databasePath,
+      NEXT_PUBLIC_APP_URL: origin,
       NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`,
       ASSETS_TEST_DIST_DIR: distDir,
       ONBOARDING_CLIENT_SECRET: 'test-secret',
@@ -110,9 +112,13 @@ try {
   const insertAsset = database.prepare(`insert into assets
     (id,company_id,name,type,status,location,health,brand,model,processor,ram,ssd,serial_number,barcode,notes,created_by,updated_by,created_at,updated_at)
     values (?, ?, ?, 'Laptop','Available','Canberra','Good','Dell','Latitude','Intel i7','16 GB','512 GB',?,?,?, ?,?,?,?)`);
-  for (const number of [1, 2, 3, 4]) {
+  for (const number of [1, 2, 3, 4, 5, 6, 7]) {
     insertAsset.run(`asset_dispatch_${number}`, companyId, `LAP-D${number}`, `SECRET-SERIAL-${number}`, `SECRET-BARCODE-${number}`, `SECRET-NOTES-${number}`, userId, userId, now, now);
   }
+  database.prepare(`insert into asset_allocations
+    (id,company_id,employee_id,asset_id,assigned_at,condition_at_assignment,handover_notes,assigned_by,created_at,updated_at)
+    values ('prior_assignment',?,'employee_dispatch','asset_dispatch_7',?,'Good','Assigned before dispatch',?,?,?)`)
+    .run(companyId,now.slice(0,10),userId,now,now);
   database.prepare("insert into companies (id,name,slug,status,created_at,updated_at) values ('foreign_company','Foreign','foreign','active',?,?)").run(now, now);
   database.prepare(`insert into asset_reporting_managers (id,company_id,department,location,full_name,email,created_by,created_at,updated_at)
     values ('foreign_manager','foreign_company','','Canberra','Foreign Manager','foreign-manager@example.test',?,?,?)`).run(userId, now, now);
@@ -145,6 +151,14 @@ try {
   assert.equal(mismatched.status, 400);
   assert.match((await mismatched.json()).error, /location/i);
 
+  const reuse = {
+    action: "createDispatchRequest", draftOnly: true, employeeId: "employee_dispatch",
+    sourceLocation: "Canberra", shippingAddress: "10 Example Avenue", reportingManagerId: "manager_dispatch",
+    dispatchTeamEmail: "dispatch-team@example.test", assetIds: ["asset_dispatch_7"],
+  };
+  assert.equal((await post(cookie, { ...reuse, employeeId: "employee_other" })).status, 400,
+    "Another employee cannot dispatch this assignment");
+
   const created = await post(cookie, {
     action: "createDispatchRequest",
     employeeId: "employee_dispatch",
@@ -153,7 +167,7 @@ try {
     newReportingManagerName: "Manual Dispatch Manager",
     newReportingManagerEmail: "manager@example.test",
     dispatchTeamEmail: "dispatch-team@example.test",
-    assetIds: ["asset_dispatch_1", "asset_dispatch_2"],
+    assetIds: ["asset_dispatch_1", "asset_dispatch_2", "asset_dispatch_7"],
   });
   assert.equal(created.status, 201);
   const createdResult = (await created.json()).result;
@@ -171,7 +185,9 @@ try {
   let loaded = await (await fetch(`${origin}/api/assets`, { headers: { cookie } })).json();
   let dispatch = loaded.dispatches.find((item) => item.id === dispatchId);
   assert.equal(dispatch.status, "pending");
-  assert.equal(dispatch.devices.length, 2);
+  assert.equal(dispatch.devices.length, 3);
+  assert.equal(dispatch.devices.find(item=>item.assetId==="asset_dispatch_7").allocationId, "prior_assignment");
+  assert.equal((await post(cookie, reuse)).status, 400, "An assignment cannot be on two pending requests");
   assert.equal(dispatch.requestNotificationStatus, "sent");
   assert.equal(loaded.assets.find((item) => item.id === "asset_dispatch_1").status, "Assigned");
   let check = new Database(databasePath);
@@ -225,6 +241,10 @@ try {
   loaded = await (await fetch(`${origin}/api/assets`, { headers: { cookie } })).json();
   assert.equal(loaded.assets.find((item) => item.id === "asset_dispatch_2").status, "Retired", "Removing a stale dispatch item cannot restore a retired device to stock");
   assert.equal(loaded.dispatches.find((item) => item.id === dispatchId).devices.some((item) => item.assetId === "asset_dispatch_3"), true);
+  assert.ok(!loaded.dispatches.find(item=>item.id===dispatchId).devices.some(item=>item.assetId==="asset_dispatch_7"));
+  assert.equal(loaded.assets.find(item=>item.id==="asset_dispatch_7").status, "Assigned");
+  assert.deepEqual(loaded.allocations.filter(item=>item.assetId==="asset_dispatch_7").map(item=>[item.id,item.employeeId,!!item.returnedAt]),
+    [["prior_assignment","employee_dispatch",false]], "Removing a reused device preserves its original assignment");
 
   const stale = await post(cookie, {
     action: "updateDispatchRequest",
@@ -240,7 +260,8 @@ try {
   await mkdir(".agent-evidence/screenshots/reporting-manager-manual-edit", { recursive: true });
   const browser = await chromium.launch({ headless: true });
   try {
-    const context = await browser.newContext();
+    const context = await browser.newContext({ serviceWorkers: "block" });
+    await context.route("**/*", (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     await context.addCookies([{ name: cookie.split("=")[0], value: cookie.slice(cookie.indexOf("=") + 1), url: origin }]);
     const page = await context.newPage();
     await page.goto(`${origin}/dispatch`);
@@ -256,7 +277,7 @@ try {
     await page.getByRole("button", { name: "Choose an existing person", exact: true }).click();
     assert.equal(await page.locator('input[name="newReportingManagerEmail"]').count(), 0);
     await page.goto(`${origin}/admin`);
-    await page.getByRole("button", { name: "Contacts & couriers" }).click();
+    await page.locator('.ac-modules a[href*=contacts]').click();
     await page.getByRole("button", { name: "Edit Renamed Manager", exact: true }).click();
     for (const [width, height] of [[375,812],[768,1024],[1440,900]]) {
       await page.setViewportSize({ width, height });
@@ -331,7 +352,181 @@ try {
   check.prepare("update asset_mailbox_settings set send_enabled=1 where company_id=?").run(companyId);
   await runWorker();
   assert.deepEqual(check.prepare("select status,attempts from asset_notification_outbox where id='queued-test'").get(),{status:'sent',attempts:1});
+  const outboxBeforeManual = check.prepare("select count(*) from asset_notification_outbox").pluck().get();
   check.close();
+
+  const deliveriesBeforeManual = messages.length;
+  const manualBrowser = await chromium.launch({ headless: true });
+  try {
+    const context = await manualBrowser.newContext({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, serviceWorkers: "block" });
+    await context.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin === origin) return route.continue();
+      if (url.href === "https://outlook.office.com/mail/deeplink/compose") return route.fulfill({ body: "Outlook hand-off captured locally." });
+      return route.abort();
+    });
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+    await context.addCookies([{ name: cookie.split("=")[0], value: cookie.slice(cookie.indexOf("=") + 1), url: origin }]);
+    const page = await context.newPage();
+    const evidence = ".agent-evidence/screenshots/mobile-outlook-dispatch-handover";
+    await mkdir(evidence, { recursive: true });
+    await page.goto(`${origin}/dispatch`);
+    await page.getByLabel("Employee", { exact: true }).fill("EMP-DISPATCH");
+    await page.getByRole("button", { name: "Test Employee EMP-DISPATCH" }).click();
+    await page.getByLabel("Source inventory location").selectOption("Canberra");
+    assert.equal(await page.getByRole("checkbox", { name: /LAP-D1/ }).count(), 0);
+    const search = page.getByLabel("Search devices", { exact: true });
+    await search.fill("LAP-D7");
+    await search.press("Enter");
+    await page.getByRole("checkbox", { name: /LAP-D7/ }).check();
+    await search.fill("");
+    await search.press("Enter");
+    await page.getByRole("checkbox", { name: /LAP-D5/ }).check();
+    await page.getByLabel("Shipping address").fill("Manual review address");
+    await page.getByRole("button", { name: "Add new reporting manager", exact: true }).click();
+    await page.getByRole("textbox", { name: "New reporting manager name" }).fill("Manual Review Manager");
+    await page.getByRole("textbox", { name: "New reporting manager email" }).fill("manual-manager@example.test");
+    await page.getByLabel("Dispatch team email").fill("dispatch-team@example.test");
+    async function capture(name) {
+      for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]]) {
+        await page.setViewportSize({ width, height });
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} fits at ${width}px`);
+        await page.screenshot({ path: `${evidence}/${name}-${width}.png`, fullPage: true });
+      }
+      await page.setViewportSize({ width: 375, height: 812 });
+    }
+    await capture("dispatch-form");
+    const requestPromise = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/assets") && response.request().postDataJSON()?.action === "createDispatchRequest");
+    await page.getByRole("button", { name: "Save and review email" }).click();
+    const manualRequest = await requestPromise;
+    assert.equal(manualRequest.status(), 201);
+    assert.match(manualRequest.headers()["cache-control"], /no-store/);
+    const manualDispatch = (await manualRequest.json()).result;
+    assert.equal(manualDispatch.emailSent, undefined);
+    const review = page.getByRole("dialog", { name: /Review (email for Outlook|handover email)/ });
+    await review.waitFor();
+    assert.equal(await review.getByLabel("To", { exact: true }).inputValue(), "dispatch-team@example.test");
+    assert.equal(await review.getByLabel("Cc", { exact: true }).inputValue(), "manual-manager@example.test");
+    await review.getByRole("button", { name: "Copy message" }).click();
+    await review.getByText("Message copied.", { exact: true }).waitFor();
+    assert.match(await page.evaluate(() => navigator.clipboard.readText()), /Manual review address[\s\S]*LAP-D5/);
+    await capture("dispatch-email");
+    const outlookAppLink = review.getByRole("link", { name: "Open Outlook to send" });
+    assert.equal(await outlookAppLink.getAttribute("href"), "ms-outlook://compose");
+    await page.evaluate(() => {
+      document.addEventListener("click", (event) => {
+        if (event.target.closest('a[href="ms-outlook://compose"]')) event.preventDefault();
+      });
+    });
+    await page.evaluate(() => {
+      document.addEventListener("click", () => window.dispatchEvent(new Event("blur")), { once: true });
+    });
+    const popupAfterBlur = context.waitForEvent("page", { timeout: 1800 });
+    await outlookAppLink.click();
+    await assert.rejects(popupAfterBlur, { name: "TimeoutError" });
+
+    const outlookTab = context.waitForEvent("page", { timeout: 5000 });
+    await outlookAppLink.click();
+    const outlook = await outlookTab;
+    await outlook.waitForURL("https://outlook.office.com/mail/deeplink/compose");
+    await outlook.close();
+    const outlookWebTab = context.waitForEvent("page", { timeout: 5000 });
+    await review.getByRole("link", { name: "Open Outlook on the web" }).click();
+    const outlookWeb = await outlookWebTab;
+    await outlookWeb.waitForURL("https://outlook.office.com/mail/deeplink/compose");
+    await outlookWeb.close();
+    await review.getByRole("button", { name: "Close email review" }).click();
+
+    const manualCompletion = await post(cookie, { action: "completeDispatch", draftOnly: true, id: manualDispatch.id, expectedVersion: manualDispatch.version, courierId, trackingId: "MANUAL-TRACK", dispatchedAt: "2026-08-24" });
+    assert.equal(manualCompletion.status, 201);
+    assert.equal((await post(cookie, reuse)).status, 400, "A shipped assignment cannot be dispatched again");
+    const { emailDrafts } = (await manualCompletion.json()).result;
+    assert.match(emailDrafts[0].text, /MANUAL-TRACK/);
+    assert.deepEqual(emailDrafts[0].cc, ["manual-manager@example.test", "dispatch-team@example.test"]);
+    assert.match(emailDrafts[1].text, /\/handover\?token=/);
+    assert.deepEqual(emailDrafts[1].cc, []);
+    assert.doesNotMatch(emailDrafts[2].text, /token=/);
+    assert.equal((await post(cookie, { action: "resendDispatch", draftOnly: true, id: "foreign_dispatch" })).status, 404);
+    await page.goto(`${origin}/handovers`);
+    await page.getByRole("button", { name: "New handover", exact: true }).click();
+    await page.getByLabel("Employee", { exact: true }).fill("EMP-DISPATCH");
+    await page.getByRole("option", { name: /Test Employee.*EMP-DISPATCH/ }).click();
+    await page.getByLabel("Search instock devices").fill("LAP-D6");
+    await page.getByRole("checkbox", { name: /LAP-D6/ }).check();
+    await page.getByRole("radio", { name: "In person" }).check();
+    await page.getByLabel("Location", { exact: true }).selectOption("Canberra");
+    await capture("handover-form");
+    const handoverPromise = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/operations") && response.request().postDataJSON()?.action === "createHandover");
+    await page.getByRole("button", { name: "Save and review email" }).click();
+    const handoverResponse = await handoverPromise;
+    assert.equal(handoverResponse.status(), 200);
+    assert.match(handoverResponse.headers()["cache-control"], /no-store/);
+    const manualHandover = (await handoverResponse.json()).result;
+    await review.waitFor();
+    assert.equal(await review.getByLabel("To", { exact: true }).inputValue(), "employee@example.test");
+    const token = new URL((await review.getByLabel("Message").inputValue()).match(/https?:\/\/\S+\/handover\?token=\S+/)[0]).searchParams.get("token");
+    assert.equal((await fetch(`${origin}/api/handover?token=${token}`)).status, 200);
+    await review.getByLabel("Email", { exact: true }).selectOption("1");
+    assert.equal(await review.getByLabel("To", { exact: true }).inputValue(), "original@example.test");
+    assert.doesNotMatch(await review.getByLabel("Message").inputValue(), /token=/);
+    assert.equal(await review.getByRole("button", { name: "Send directly" }).count(), 0);
+    await review.getByLabel("Email", { exact: true }).selectOption("0");
+    await capture("handover-email");
+    assert.equal(messages.length, deliveriesBeforeManual, "Reviewing drafts must never send mail");
+    const operation = (body, auth = cookie) => fetch(`${origin}/api/operations`, {
+      method: "POST", headers: { origin, cookie: auth, "content-type": "application/json" },
+      body: JSON.stringify({ action: "sendPreparedHandoverLink", ...body }),
+    });
+    const direct = { ...manualHandover.emailDrafts[0].directSend, expectedRecipient: "employee@example.test" };
+    assert.equal((await operation(direct, "")).status, 401);
+    assert.equal((await operation({ ...direct, expectedRecipient: "other@example.test" })).status, 400);
+    assert.equal((await operation({ ...direct, token: "x".repeat(43) })).status, 400);
+    await review.getByRole("button", { name: "Send directly" }).click();
+    await review.getByText("Confirmation email sent to employee@example.test.").waitFor();
+    assert.ok(await review.getByRole("button", { name: "Send directly" }).isDisabled());
+    assert.equal((await operation(direct)).status, 400, "A submitted link cannot be sent directly twice");
+    assert.equal(messages.length, deliveriesBeforeManual + 1);
+    assert.match(messages.at(-1), /^To: employee@example\.test\nCc: \nSubject: Equipment handover: please confirm receipt/);
+    assert.ok(messages.at(-1).includes(`token=${token}`), "Direct and Outlook options use the same confirmation link");
+    assert.equal((await fetch(`${origin}/api/handover?token=${token}`)).status, 200);
+    await review.getByRole("button", { name: "Close email review" }).click();
+    await page.getByRole("article").filter({ hasText: "LAP-D6" }).getByRole("button", { name: "Review staff email" }).click();
+    assert.doesNotMatch(await review.getByLabel("Message").inputValue(), /token=/);
+    assert.equal((await fetch(`${origin}/api/handover?token=${token}`)).status, 200, "Opening the staff email must not rotate the employee link");
+    const reissued = await fetch(`${origin}/api/operations`, {
+      method: "POST", headers: { origin, cookie, "content-type": "application/json" },
+      body: JSON.stringify({ action: "resendHandoverLink", draftOnly: true, id: manualHandover.id, expectedVersion: 1 }),
+    });
+    assert.equal(reissued.status, 200);
+    const reissuedDraft = (await reissued.json()).result.emailDrafts[0];
+    assert.match(reissuedDraft.text, /token=/);
+    assert.equal((await operation({ ...direct, expectedVersion: 2 })).status, 400, "Reissuing blocks the old token even with the latest version");
+    assert.notEqual((await fetch(`${origin}/api/handover?token=${token}`)).status, 200);
+    const covered = await post(cookie, { ...reuse, assetIds: ["asset_dispatch_6"] });
+    assert.equal(covered.status, 201);
+    const coveredDispatch = (await covered.json()).result;
+    const shipped = await post(cookie, { action: "completeDispatch", draftOnly: true, id: coveredDispatch.id,
+      expectedVersion: coveredDispatch.version, courierId, trackingId: "COVERED", dispatchedAt: "2026-08-24" });
+    assert.equal(shipped.status, 201);
+    const shipment = (await shipped.json()).result;
+    assert.equal(shipment.handoverId, undefined);
+    assert.equal(shipment.emailDrafts.length, 1, "Existing handover only needs the shipment draft");
+    assert.match(shipment.emailDrafts[0].text, /LAP-D6/);
+    assert.equal(messages.length, deliveriesBeforeManual + 1, "Only the direct employee send may deliver mail");
+    check = new Database(databasePath);
+    assert.deepEqual(check.prepare(`select request_id from asset_handover_items h join asset_dispatch_items d
+      on h.allocation_id=d.allocation_id where d.dispatch_id=?`).pluck().all(coveredDispatch.id), [manualHandover.id]);
+    assert.match(check.prepare("select notes from asset_handover_events where request_id=? and action='link_sent'").pluck().get(manualHandover.id), /Confirmation link emailed to employee@example\.test/);
+    check.prepare("update asset_mailbox_settings set send_enabled=0 where company_id=?").run(companyId);
+    const failed = await operation({ ...reissuedDraft.directSend, expectedRecipient: reissuedDraft.to });
+    assert.equal(failed.status, 200);
+    assert.equal((await failed.json()).result.linkEmailed, false);
+    assert.ok(check.prepare("select 1 from asset_handover_events where request_id=? and action='link_failed'").get(manualHandover.id));
+    assert.deepEqual(check.prepare("select request_notification_status, notification_status from asset_dispatches where id=?").get(manualDispatch.id), { request_notification_status: "pending", notification_status: "pending" });
+    assert.equal(check.prepare("select count(*) from asset_notification_outbox").pluck().get(), outboxBeforeManual, "Manual review creates no outbox items");
+    check.close();
+  } finally { await manualBrowser.close(); }
+
   await new Promise((resolve) => graph.close(resolve));
   const failed = await post(cookie, {
     action: "createDispatchRequest",

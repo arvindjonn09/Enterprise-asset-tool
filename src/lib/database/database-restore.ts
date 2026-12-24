@@ -10,6 +10,7 @@ import { getDb } from "@/lib/database/assets-db";
 import { resolveWritableDataDir } from "@/lib/database/db-path";
 import { helpFilesDirectory, snapshotHelpFiles, validateHelpFiles } from "./help-files-backup.mjs";
 import { PublicError } from "@/lib/http/http-errors";
+import { hasAssetModelDuplicates, modelCollisionMessage } from "@/core/database/migrations/asset-model-uniqueness";
 
 export const MAX_DATABASE_BACKUP_BYTES = 100 * 1024 * 1024;
 
@@ -48,6 +49,7 @@ function validateBackup(filePath: string, actor?: Administrator) {
       where users.id=? and users.company_id=? and users.role='company_admin'`).get(actor.id, actor.companyId)) {
       throw new PublicError("This backup does not contain your current administrator account and organisation.");
     }
+    if (hasAssetModelDuplicates(backup)) throw new PublicError(modelCollisionMessage);
   } catch (error) {
     if (error instanceof PublicError) throw error;
     throw new PublicError("Choose a valid, complete Asset Management SQLite backup.");

@@ -13,7 +13,8 @@ export async function clearOfflineCache() {
 export function PwaRuntime() {
   const [offline, setOffline] = useState(false);
   useEffect(() => {
-    const standalone = window.matchMedia("(display-mode: standalone)").matches;
+    const standalone = window.matchMedia("(display-mode: standalone)").matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone === true;
     const android = navigator.userAgent.includes("AssetHaloAndroid/") || navigator.userAgent.includes("AssetManagementAndroid/");
     const native = android || navigator.userAgent.includes("AssetHaloWindows/");
     const keepInApp = (event: MouseEvent) => {

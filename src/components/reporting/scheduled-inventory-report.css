@@ -88,6 +88,9 @@
 
 .inventory-card summary { cursor: pointer; }
 .inventory-card details .inventory-choices { margin-top: 5px; }
+.inventory-model-group + .inventory-model-group { margin-top: 7px; }
+.inventory-model-group summary, .inventory-model-group .inventory-check { overflow-wrap: anywhere; }
+.inventory-model-group .inventory-check input { flex: none; }
 
 .inventory-card button,
 .inventory-summary a {
@@ -119,7 +122,7 @@
 
 .inventory-field > input,
 .inventory-field > select,
-.inventory-recipient-row > select {
+.inventory-recipient-row > input {
   width: 100%;
   min-width: 0;
   min-height: 40px;
@@ -148,6 +151,62 @@
   overflow-wrap: anywhere;
 }
 .inventory-recipients li button { min-height: 32px; }
+
+.inventory-card .inventory-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.inventory-card .inventory-switch input {
+  appearance: none;
+  flex: none;
+  width: 48px;
+  height: 28px;
+  min-height: 0;
+  margin: 0;
+  padding: 3px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--muted);
+  cursor: pointer;
+}
+
+.inventory-switch input::before {
+  content: "";
+  display: block;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px #0004;
+}
+
+.inventory-card .inventory-switch input:checked { background: var(--brand-blue); }
+.inventory-switch input:checked::before { transform: translateX(20px); }
+.inventory-switch input:disabled { opacity: .6; cursor: wait; }
+@media (prefers-reduced-motion: no-preference) {
+  .inventory-switch input::before { transition: transform .16s ease; }
+}
+@media (forced-colors: active) {
+  .inventory-card .inventory-switch input { appearance: auto; }
+  .inventory-switch input::before { display: none; }
+}
+
+.inventory-send {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.inventory-send button { justify-self: start; }
+.inventory-send .inventory-hint { margin: 0; }
 
 .inventory-summary-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .inventory-pill { padding: 2px 8px; border: 1px solid var(--border); border-radius: 12px; color: var(--accent); font-size: .8rem; }

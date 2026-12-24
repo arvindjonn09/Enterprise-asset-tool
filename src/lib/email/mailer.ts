@@ -26,7 +26,7 @@ export async function sendVerificationEmail(input: {
   await sendSmtpEmail({
     to: input.to,
     subject: "Complete your Asset Management account setup",
-    text: `Hello ${input.name},\n\nYour Asset Management account is ready. Open the secure link below and enter the temporary password supplied by your administrator:\n\n${verificationUrl}\n\nThe link expires in 24 hours. If you were not expecting this invitation, you can ignore this email.\n\nAsset Management\nIGT`,
+    text: `Hello ${input.name},\n\nYour Asset Management account is ready. Open the secure link below and enter the temporary password supplied by your administrator:\n\n${verificationUrl}\n\nThe link expires in 24 hours. If you were not expecting this invitation, you can ignore this email.\n\nAsset Management`,
     html: verificationEmailHtml(input.name, verificationUrl),
   });
 }
@@ -37,7 +37,7 @@ export async function sendPasswordResetEmail(input: { to: string; name: string; 
   await sendOperationalEmail({
     to: input.to,
     subject: "Reset your Asset Management password",
-    text: `Hello ${input.name},\n\nYour administrator sent you a password-reset link:\n\n${resetUrl}\n\nThe link expires in one hour and can only be used once. If you were not expecting this email, contact your administrator.\n\nAsset Management\nIGT`,
+    text: `Hello ${input.name},\n\nYour administrator sent you a password-reset link:\n\n${resetUrl}\n\nThe link expires in one hour and can only be used once. If you were not expecting this email, contact your administrator.\n\nAsset Management`,
   });
 }
 
@@ -61,7 +61,7 @@ export async function sendOffboardingEmail(input: {
   await sendMailboxEmail(getDb(), input.companyId, "offboarding", {
     to: input.to,
     subject: `Employee offboarding: ${input.employeeName} (${input.employeeId})`,
-    text: `Hello ${input.managerName},\n\nOffboarding has started for ${input.employeeName} (${input.employeeId}).\n\nTicket: ${input.ticketNumber}\nRequested by: ${input.requestedBy}\nDate of exit: ${input.exitDate}\nAssets to recover: ${assets}\nNotes: ${notes}\n\nPlease coordinate the required handover and asset recovery.\n\nAsset Management\nIGT`,
+    text: `Hello ${input.managerName},\n\nOffboarding has started for ${input.employeeName} (${input.employeeId}).\n\nTicket: ${input.ticketNumber}\nRequested by: ${input.requestedBy}\nDate of exit: ${input.exitDate}\nAssets to recover: ${assets}\nNotes: ${notes}\n\nPlease coordinate the required handover and asset recovery.\n\nAsset Management`,
     html: `<!doctype html><html lang="en"><body style="font-family:Arial,Helvetica,sans-serif;color:#172033"><h2>Employee offboarding started</h2><p>Hello ${escapeHtml(input.managerName)},</p><p>Offboarding has started for <strong>${escapeHtml(input.employeeName)} (${escapeHtml(input.employeeId)})</strong>.</p><table cellspacing="0" cellpadding="7"><tr><td><strong>Ticket</strong></td><td>${escapeHtml(input.ticketNumber)}</td></tr><tr><td><strong>Requested by</strong></td><td>${escapeHtml(input.requestedBy)}</td></tr><tr><td><strong>Date of exit</strong></td><td>${escapeHtml(input.exitDate)}</td></tr><tr><td><strong>Assets to recover</strong></td><td>${escapeHtml(assets)}</td></tr><tr><td><strong>Notes</strong></td><td style="white-space:pre-wrap">${escapeHtml(notes)}</td></tr></table><p>Please coordinate the required handover and asset recovery.</p><p>Asset Management</p></body></html>`,
   });
 }
@@ -83,7 +83,7 @@ export async function sendManagerLifecycleEmail(input: {
   await sendMailboxEmail(getDb(), input.companyId, "onboarding", {
     to: input.to,
     subject: `${input.event === "onboarding" ? "Employee onboarding" : "Device assignment"}: ${input.employeeName}`,
-    text: `Hello ${input.managerName},\n\n${input.employeeName} (${input.employeeId}) ${action}.\n\nAsset Management\nIGT`,
+    text: `Hello ${input.managerName},\n\n${input.employeeName} (${input.employeeId}) ${action}.\n\nAsset Management`,
     html: `<!doctype html><html lang="en"><body style="font-family:Arial,Helvetica,sans-serif;color:#172033"><h2>${input.event === "onboarding" ? "Employee onboarding" : "Device assignment"}</h2><p>Hello ${escapeHtml(input.managerName)},</p><p><strong>${escapeHtml(input.employeeName)} (${escapeHtml(input.employeeId)})</strong> ${escapeHtml(action)}.</p><p>Asset Management</p></body></html>`,
   });
 }
@@ -122,6 +122,8 @@ function dispatchDeviceHtml(devices: DispatchDevice[]) {
   }).join("");
 }
 
+export type WorkflowEmailDraft = { to: string; cc: string[]; subject: string; text: string };
+
 export async function sendDispatchRequestEmail(input: {
   companyId: string;
   to: string;
@@ -135,18 +137,23 @@ export async function sendDispatchRequestEmail(input: {
   managerEmail: string;
   requestedBy: string;
   devices: DispatchDevice[];
-}) {
+}, draftOnly = false): Promise<WorkflowEmailDraft> {
 
   const deviceText = dispatchDeviceLines(input.devices);
   const deviceHtml = dispatchDeviceHtml(input.devices);
-  await sendMailboxEmail(getDb(), input.companyId, "onboarding", {
-    workflow: "dispatch",
+  const draft = {
     to: input.to,
     cc: [...new Set(input.cc.filter((email) => email && email !== input.to))],
     subject: `Dispatch request: ${input.employeeName} (${input.employeeId})`,
-    text: `A device dispatch has been requested.\n\nEmployee: ${input.employeeName} (${input.employeeId})\nEmployee email: ${input.employeeEmail}\nSource location: ${input.sourceLocation}\nShipping address:\n${input.shippingAddress}\nReporting manager: ${input.managerName} (${input.managerEmail})\nRequested by: ${input.requestedBy}\n\nDevices:\n${deviceText}\n\nPlease arrange shipment and provide the courier and tracking details to IT.\n\nAsset Management\nIGT`,
+    text: `A device dispatch has been requested.\n\nEmployee: ${input.employeeName} (${input.employeeId})\nEmployee email: ${input.employeeEmail}\nSource location: ${input.sourceLocation}\nShipping address:\n${input.shippingAddress}\nReporting manager: ${input.managerName} (${input.managerEmail})\nRequested by: ${input.requestedBy}\n\nDevices:\n${deviceText}\n\nPlease arrange shipment and provide the courier and tracking details to IT.\n\nAsset Management`,
+  };
+  if (draftOnly) return draft;
+  await sendMailboxEmail(getDb(), input.companyId, "onboarding", {
+    ...draft,
+    workflow: "dispatch",
     html: `<!doctype html><html lang="en"><body style="font-family:Arial,Helvetica,sans-serif;color:#172033"><h2>Device dispatch requested</h2><table cellspacing="0" cellpadding="7"><tr><td><strong>Employee</strong></td><td>${escapeHtml(input.employeeName)} (${escapeHtml(input.employeeId)})</td></tr><tr><td><strong>Employee email</strong></td><td>${escapeHtml(input.employeeEmail)}</td></tr><tr><td><strong>Source location</strong></td><td>${escapeHtml(input.sourceLocation)}</td></tr><tr><td><strong>Shipping address</strong></td><td style="white-space:pre-wrap">${escapeHtml(input.shippingAddress)}</td></tr><tr><td><strong>Reporting manager</strong></td><td>${escapeHtml(input.managerName)} (${escapeHtml(input.managerEmail)})</td></tr><tr><td><strong>Requested by</strong></td><td>${escapeHtml(input.requestedBy)}</td></tr></table><h3>Devices</h3><ul>${deviceHtml}</ul><p>Please arrange shipment and provide the courier and tracking details to IT.</p><p>Asset Management</p></body></html>`,
   });
+  return draft;
 }
 
 export async function sendDispatchEmail(input: {
@@ -160,18 +167,23 @@ export async function sendDispatchEmail(input: {
   dispatchedAt: string;
   shippingAddress: string;
   devices: DispatchDevice[];
-}) {
+}, draftOnly = false): Promise<WorkflowEmailDraft> {
 
   const deviceText = dispatchDeviceLines(input.devices);
   const deviceHtml = dispatchDeviceHtml(input.devices);
-  await sendMailboxEmail(getDb(), input.companyId, "onboarding", {
-    workflow: "dispatch",
+  const draft = {
     to: input.to,
     cc: [...new Set(input.cc.filter((email) => email && email !== input.to))],
     subject: `Device dispatch: ${input.trackingId}`,
-    text: `Hello ${input.employeeName},\n\nYour device shipment was dispatched on ${input.dispatchedAt}.\n\nShipping address:\n${input.shippingAddress}\n\nCourier: ${input.courierName}\nTracking ID: ${input.trackingId}\nTrack shipment: ${input.trackingUrl}\n\nDevices:\n${deviceText}\n\nAsset Management\nIGT`,
+    text: `Hello ${input.employeeName},\n\nYour device shipment was dispatched on ${input.dispatchedAt}.\n\nShipping address:\n${input.shippingAddress}\n\nCourier: ${input.courierName}\nTracking ID: ${input.trackingId}\nTrack shipment: ${input.trackingUrl}\n\nDevices:\n${deviceText}\n\nAsset Management`,
+  };
+  if (draftOnly) return draft;
+  await sendMailboxEmail(getDb(), input.companyId, "onboarding", {
+    ...draft,
+    workflow: "dispatch",
     html: `<!doctype html><html lang="en"><body style="font-family:Arial,Helvetica,sans-serif;color:#172033"><h2>Your devices have been dispatched</h2><p>Hello ${escapeHtml(input.employeeName)},</p><p>Your device shipment was dispatched on <strong>${escapeHtml(input.dispatchedAt)}</strong>.</p><table cellspacing="0" cellpadding="7"><tr><td><strong>Shipping address</strong></td><td style="white-space:pre-wrap">${escapeHtml(input.shippingAddress)}</td></tr><tr><td><strong>Courier</strong></td><td>${escapeHtml(input.courierName)}</td></tr><tr><td><strong>Tracking ID</strong></td><td>${escapeHtml(input.trackingId)}</td></tr></table><p><a href="${escapeHtml(input.trackingUrl)}" style="display:inline-block;padding:12px 18px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none;font-weight:700">Track shipment</a></p><h3>Devices</h3><ul>${deviceHtml}</ul><p>Asset Management</p></body></html>`,
   });
+  return draft;
 }
 
 export type HandoverEmailDevice = { assetTag: string; assetType: string; brand: string; model: string; serialNumber: string; expectedReturnAt: string; returnedAt: string };
@@ -186,7 +198,7 @@ export async function sendHandoverEmail(input: {
   details: Array<[string, string]>;
   devices: HandoverEmailDevice[];
   link?: string;
-}) {
+}, draftOnly = false): Promise<WorkflowEmailDraft> {
   const device = (item: HandoverEmailDevice) => [
     item.assetType,
     [item.brand, item.model].filter(Boolean).join(" "),
@@ -195,14 +207,19 @@ export async function sendHandoverEmail(input: {
   ].filter(Boolean).join(" · ");
   const linkText = input.link ? `\n\nPlease confirm whether you received these devices (one-time link, valid for 7 days):\n${input.link}` : "";
   const linkHtml = input.link ? `<p>Please confirm whether you received these devices. This one-time link is valid for 7 days.</p><p><a href="${escapeHtml(input.link)}" style="display:inline-block;padding:12px 18px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none;font-weight:700">Confirm receipt</a></p>` : "";
-  await sendMailboxEmail(getDb(), input.companyId, "onboarding", {
-    workflow: "handover",
+  const draft = {
     to: input.to,
     cc: [...new Set(input.cc.filter((email) => email && email !== input.to))],
     subject: input.subject.replace(/[\r\n]+/g, " ").trim(),
-    text: `${input.heading}\n\n${input.intro}\n\n${input.details.map(([label, value]) => `${label}: ${value || "—"}`).join("\n")}\n\nDevices:\n${input.devices.map((item) => `- ${item.assetTag}: ${device(item)}`).join("\n")}${linkText}\n\nAsset Management\nIGT`,
+    text: `${input.heading}\n\n${input.intro}\n\n${input.details.map(([label, value]) => `${label}: ${value || "—"}`).join("\n")}\n\nDevices:\n${input.devices.map((item) => `- ${item.assetTag}: ${device(item)}`).join("\n")}${linkText}\n\nAsset Management`,
+  };
+  if (draftOnly) return draft;
+  await sendMailboxEmail(getDb(), input.companyId, "onboarding", {
+    ...draft,
+    workflow: "handover",
     html: `<!doctype html><html lang="en"><body style="font-family:Arial,Helvetica,sans-serif;color:#172033"><h2>${escapeHtml(input.heading)}</h2><p style="white-space:pre-wrap">${escapeHtml(input.intro)}</p><table cellspacing="0" cellpadding="7">${input.details.map(([label, value]) => `<tr><td><strong>${escapeHtml(label)}</strong></td><td style="white-space:pre-wrap">${escapeHtml(value || "—")}</td></tr>`).join("")}</table><h3>Devices</h3><ul>${input.devices.map((item) => `<li style="margin-bottom:8px"><strong>${escapeHtml(item.assetTag)}</strong> — ${escapeHtml(device(item))}</li>`).join("")}</ul>${linkHtml}<p>Asset Management</p></body></html>`,
   });
+  return draft;
 }
 
 function verificationEmailHtml(name: string, verificationUrl: string) {

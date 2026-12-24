@@ -1,9 +1,10 @@
 import writeXlsxFile, { type Row } from "write-excel-file/node";
 import { appendMarkupInsideElement, findElement, getOrderOfSiblings, insertElementMarkupAccordingToOrderOfSiblings } from "write-excel-file/utility";
 import { importModelsForBrand, type assetImportCatalog } from "./asset-import-catalog";
-import { purchaseCurrencies } from "./asset-specs";
+import { assetModelOptional, purchaseCurrencies } from "./asset-specs";
 import { conditionChoices } from "./desktop-register";
 import { assetImportStatuses, columnsForAssetType, employeeImportColumns, employeeImportLimit, type ImportAssetType, type ImportColumn } from "./import-templates";
+import { assetStatusDescriptions, decommissionRetirementDeadline } from "./asset-status";
 import { locationCountries, locationCountry } from "./location-address";
 
 const header = (value: string) => ({ value, fontWeight: "bold" as const, textColor: "#FFFFFF", backgroundColor: "#013965", wrap: true });
@@ -13,6 +14,7 @@ const columnLetter = (columns: ImportColumn[], key: string) => String.fromCharCo
 
 export async function assetImportWorkbook(type: ImportAssetType, catalog: ReturnType<typeof assetImportCatalog>) {
   const columns = columnsForAssetType(type);
+  const modelOptional = assetModelOptional(type);
   const hasStorageKnown = columns.some(column => column.key === "storageKnown");
   const choiceGroups = [
     { name: "AssetTypes", title: "Asset Type", values: [type] },
@@ -36,18 +38,24 @@ export async function assetImportWorkbook(type: ImportAssetType, catalog: Return
   return importWorkbook({
     sheet: "Assets", columns, choiceGroups, listSources, rowLimit: 1_000,
     textColumns: ["serialNumber", "barcode", "adapterSerialNumber", "invoiceNumber", "poNumber"],
-    optionalChoices: ["status", "condition"],
+    optionalChoices: ["status", "condition", ...(modelOptional ? ["model"] : [])],
     requiredHeading: "Required for new assets",
     fieldHelp: column => column.key === "assetType" ? `Select ${type} or leave the field blank. For another type, download its template.`
       : [column.allowed, column.example && `Example: ${column.example}`].filter(Boolean).join(" "),
     instructions: [
       [header(`${type} bulk import`)],
-      [guide("Getting started"), null, guide("Fill the Assets sheet. Choose Brand before Model Number. After changing Brand, select Model Number again. Download a fresh copy after catalogue changes.")],
+      [guide("Getting started"), null, guide(modelOptional
+        ? "Fill the Assets sheet. Model Number is optional. If you enter one, choose Brand first. Download a fresh copy after catalogue changes."
+        : "Fill the Assets sheet. Choose Brand before Model Number. After changing Brand, select Model Number again. Download a fresh copy after catalogue changes.")],
       [guide("Catalogue choices"), null, guide("Dropdowns use your organisation’s Administration lists. Ask an administrator to add a missing entry before uploading.")],
       [guide("Assign an existing device"), null, guide("Enter its serial number or barcode and the Employee Email. The device must be unallocated and Instock or Reserved in Assets. Enter Instock or Reserved, or leave Status blank.")],
       [guide("Create and assign a device"), null, guide("Fill in the required asset details, choose Instock, and enter the Employee Email. Check the recipient in the import preview before confirming.")],
-      [guide("Update existing assets"), null, guide("Match by serial number or barcode. Blank cells keep saved details. Enter Employee Email to assign an unallocated Instock or Reserved device. For an already assigned device, use the current assignee’s email or leave it blank.")],
-      [guide("Retire an existing device"), null, guide("In Update existing assets mode, enter its serial or barcode, set Status to Retired, and leave Employee Email blank. The device must be unassigned and Instock. Record decommission separately in Assets.")],
+      [guide("Update existing assets"), null, guide("Use one row per device and match by serial number or barcode. Choose a registered Location to move it. Blank cells keep saved details.")],
+      [guide("Assignments during updates"), null, guide("Enter Employee Email to assign an unallocated Instock or Reserved device. For an already assigned device, use the current assignee’s email or leave it blank.")],
+      [guide("Retire an existing device"), null, guide(`In Update existing assets mode, enter its serial or barcode, set Status to Retired, and leave Employee Email blank. This applies to unassigned Instock devices and, through ${decommissionRetirementDeadline}, Decommissioned devices.`)],
+      ...Object.entries(assetStatusDescriptions).map(([status, description]) => [
+        guide(status === "Available" ? "Instock" : status), null, guide(description),
+      ]),
       [guide("Column guide"), null, guide("See the Column, Required for new assets and What to enter columns on the Choices sheet.")],
     ],
   });

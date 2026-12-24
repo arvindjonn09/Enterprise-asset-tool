@@ -11,10 +11,11 @@ export const metadata: Metadata = {
   title: { default: 'Asset Management', template: '%s · Asset Management' },
   description: 'Every asset. Accounted for.',
   applicationName: 'Asset Management',
+  appleWebApp: { capable: true, title: 'Asset Inventory' },
   icons: {
-    icon: { url: '/logo.png', type: 'image/png' },
-    shortcut: '/logo.png',
-    apple: '/logo.png',
+    icon: { url: '/igt-logo.png', type: 'image/png' },
+    shortcut: '/igt-logo.png',
+    apple: { url: '/icon-192.png', sizes: '192x192', type: 'image/png' },
   },
 };
 

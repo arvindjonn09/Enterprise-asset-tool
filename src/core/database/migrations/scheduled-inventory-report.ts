@@ -1,6 +1,8 @@
 import type Database from "better-sqlite3";
+import { migrateLocationHierarchy } from "./location-hierarchy";
 
 export function migrateScheduledInventoryReport(db: Database.Database) {
+  migrateLocationHierarchy(db);
   db.exec(`
     create table if not exists scheduled_inventory_reports (
       company_id text primary key references companies(id) on delete cascade,

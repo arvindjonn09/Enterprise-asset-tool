@@ -1,3 +1,5 @@
+import { assetModelOptional, assetSerialRequired, assetShowsComputerSpecs, assetUsesAdapterSerial } from "./asset-specs.ts";
+
 export type ImportColumn = {
   header: string;
   key: string;
@@ -120,16 +122,24 @@ export type ImportAssetType = typeof importAssetTypes[number];
 export const assetImportStatuses = ["Instock", "Reserved", "In Repair", "Lost", "Stolen", "Retired"] as const;
 
 export function columnsForAssetType(type: ImportAssetType) {
-  const hasComputerSpecs = type === "Desktop" || type === "Laptop";
-  const hasAdapterSerial = type === "Dock" || type === "Laptop";
   return assetImportColumns.filter(({ key }) => {
-    if (key === "adapterSerialNumber") return hasAdapterSerial;
-    if (["storageDisks", "storageKnown", "processor", "ram", "ssd"].includes(key)) return hasComputerSpecs;
+    if (key === "adapterSerialNumber") return assetUsesAdapterSerial(type);
+    if (["storageDisks", "storageKnown", "processor", "ram", "ssd"].includes(key)) return assetShowsComputerSpecs(type);
     return true;
   }).map((column) => {
     switch (column.key) {
+      case "serialNumber":
+        return assetSerialRequired(type)
+          ? { ...column, requiredNote: "Yes", allowed: "Enter the manufacturer's serial number for a new monitor. Use the saved serial number or barcode to identify an existing monitor." }
+          : column;
+      case "barcode":
+        return assetSerialRequired(type) ? { ...column, requiredNote: "Optional" } : column;
       case "assetType":
         return { ...column, allowed: type, example: type };
+      case "model":
+        return assetModelOptional(type)
+          ? { ...column, required: false, allowed: "Leave blank or choose a model after selecting its brand." }
+          : column;
       case "description":
         return { ...column, example: { Desktop: "Office desktop", Laptop: column.example, Monitor: "24-inch monitor", Keyboard: "USB keyboard", Dock: "USB-C docking station", Headset: "USB headset", Mouse: "Wireless mouse" }[type] };
       case "processor":

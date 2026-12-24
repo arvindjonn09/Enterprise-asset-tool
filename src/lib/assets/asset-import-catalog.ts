@@ -1,5 +1,5 @@
 import type Database from "better-sqlite3";
-import { purchaseCurrencies } from "./asset-specs";
+import { assetModelOptional, purchaseCurrencies } from "./asset-specs";
 import { importAssetTypes } from "./import-templates";
 
 const text = (value: unknown) => String(value ?? "").trim();
@@ -30,7 +30,8 @@ export function validateAssetImportChoices(row: Record<string, unknown>, catalog
   const brand = match(catalog.brands, row.brand);
   if (!brand) return "Choose a Brand registered in Administration.";
   const model = match(importModelsForBrand(catalog, brand), row.model);
-  if (!model) return "Choose a Model Number registered for this Brand in Administration.";
+  if (!model && (!assetModelOptional(assetType) || text(row.model)))
+    return "Choose a Model Number registered for this Brand in Administration.";
   const owner = text(row.assetOwner);
   const assetOwner = match(catalog.owners, owner) || "";
   if (owner && !assetOwner) return "Choose an Asset Owner registered in Administration.";
@@ -40,7 +41,5 @@ export function validateAssetImportChoices(row: Record<string, unknown>, catalog
   const purchaseCurrency = match(purchaseCurrencies, currency) || "";
   if (currency && !purchaseCurrency) return `Choose a Purchase Currency from ${purchaseCurrencies.join(", ")}.`;
   if (text(row.storageKnown) && !["true", "false"].includes(key(row.storageKnown))) return "Choose TRUE or FALSE for Storage Known.";
-  const adapter = text(row.adapterSerialNumber);
-  const notes = [text(row.notes), adapter && `Adapter serial number: ${adapter}`].filter(Boolean).join("\n");
-  Object.assign(row, { assetType, brand, model, assetOwner, location, purchaseCurrency, notes });
+  Object.assign(row, { assetType, brand, model: model ?? "", assetOwner, location, purchaseCurrency });
 }

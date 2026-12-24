@@ -6,11 +6,12 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Settings } from "lucide-react";
 import { ScheduledInventoryReport } from "@/components/reporting/scheduled-inventory-report";
-import { AppShell } from "@/components/navigation/app-shell";
+import { useAdminConfirmation } from "./use-admin-confirmation";
 
 type SettingsData = { name: string; timezone: string; warrantyReminderDays: string; dailyDigestTime: string; reminderCadenceDays: number; emailAlertsEnabled: number; inAppAlertsEnabled: number; itSupportEmail: string; version: number; welcomeVideoUpdatedAt: string | null; welcomeVideoSize: number | null };
 
-export function OrganisationSettingsPage({ organisationName, canViewFinancials = true }: { organisationName: string; canViewFinancials?: boolean }) {
+export function OrganisationSettingsPage({ organisationName }: { organisationName: string }) {
+  const { confirmAction, confirmation } = useAdminConfirmation();
   const router = useRouter();
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [status, setStatus] = useState("Loading settings…");
@@ -42,10 +43,16 @@ export function OrganisationSettingsPage({ organisationName, canViewFinancials =
   }
   async function restore(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!window.confirm("Restore this backup? Current application data will be replaced and other users will be signed out.")) return;
+    const backup = new FormData(event.currentTarget);
+    if (!await confirmAction("Restore backup", "Current application data will be replaced and other users will be signed out.")) return;
     setRestoring(true);
     setStatus("Uploading and validating backup…");
-    const response = await fetch("/api/settings/restore", { method: "POST", body: new FormData(event.currentTarget) });
+    const response = await fetch("/api/settings/restore", { method: "POST", body: backup }).catch(() => undefined);
+    if (!response) {
+      setRestoring(false);
+      setStatus("Unable to upload the backup. Check your connection and try again.");
+      return;
+    }
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {
       setRestoring(false);
@@ -90,7 +97,7 @@ export function OrganisationSettingsPage({ organisationName, canViewFinancials =
     }
   }
   async function restoreBuiltInWelcomeVideo() {
-    if (!window.confirm("Restore the built-in welcome video for this organisation?")) return;
+    if (!await confirmAction("Restore welcome video", "Restore the built-in welcome video for this organisation?")) return;
     setWelcomeVideoBusy(true);
     setWelcomeVideoStatus("Restoring the built-in video…");
     try {
@@ -117,8 +124,9 @@ export function OrganisationSettingsPage({ organisationName, canViewFinancials =
     setWelcomeVideoFile(file || null);
     setWelcomeVideoStatus("");
   }
-  return <AppShell isAdmin canViewFinancials={canViewFinancials} className="admin-page" workspaceName={organisationName}><div className="admin-shell">
-    <header><div><small>{settings?.name || organisationName}</small><h1><Settings size={28} />Organisation settings</h1><p>Edit organisation details, scheduling and operational alert delivery.</p></div><div className="admin-actions"><Link href="/admin"><ArrowLeft size={16} />Administration</Link></div></header>
+  return <main className="admin-shell organisation-settings">
+    {confirmation}
+    <header><div><small>{settings?.name || organisationName}</small><h1><Settings size={28} />Organisation Settings</h1><p>Edit organisation details, scheduling and operational alert delivery.</p></div><div className="admin-actions"><Link href="/admin"><ArrowLeft size={16} />Administration</Link></div></header>
     {status && <p className="admin-notice" role="status">{status}</p>}
     {settings && <form className="admin-form settings-form" onSubmit={save}>
       <label>Organisation name<input name="name" required maxLength={150} defaultValue={settings.name} /></label>
@@ -149,5 +157,5 @@ export function OrganisationSettingsPage({ organisationName, canViewFinancials =
       <label>SQLite backup<input name="backup" type="file" accept=".sqlite,.db,application/vnd.sqlite3,application/x-sqlite3" required disabled={restoring} /><small>Maximum file size: 100 MB.</small></label>
       <button className="primary" disabled={restoring}>{restoring ? "Restoring…" : "Upload and restore"}</button>
     </form>
-  </div></AppShell>;
+  </main>;
 }

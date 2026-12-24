@@ -3,8 +3,8 @@ import { requirePermission, roleHasPermission } from "@/lib/auth/permissions";
 import { getDb } from "@/lib/database/assets-db";
 import { errorResponse, PublicError } from "@/lib/http/http-errors";
 import { readJsonObject } from "@/lib/http/request-body";
-import { inventoryReportDraft, inventoryReportSettings, updateInventoryReportSettings } from "@/lib/reporting/scheduled-inventory-config";
-import { buildInventoryWorkbook, inventoryWorkbookBuffer } from "@/lib/reporting/scheduled-inventory-workbook.mjs";
+import { emailInventoryReport, inventoryReportDraft, inventoryReportSettings, updateInventoryReportSettings } from "@/lib/reporting/scheduled-inventory-config";
+import { buildInventoryWorkbook, InventoryWorkbookLimitError, inventoryWorkbookBuffer } from "@/lib/reporting/scheduled-inventory-workbook.mjs";
 
 const privateHeaders = { "Cache-Control": "private, no-store" };
 
@@ -39,10 +39,14 @@ export async function PUT(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const { companyId } = authorize(request);
+    const { companyId, userId } = authorize(request);
     const input = await readJsonObject(request);
+    if (input.format === "email") {
+      await emailInventoryReport(companyId, userId, input);
+      return NextResponse.json({ sent: true }, { headers: privateHeaders });
+    }
     if (input.format !== "preview" && input.format !== "excel") {
-      throw new PublicError("Choose a preview or Excel download.");
+      throw new PublicError("Choose preview, Excel download or email.");
     }
     const options = inventoryReportDraft(companyId, input.report);
     const workbook = buildInventoryWorkbook(getDb(), companyId, options);
@@ -54,6 +58,9 @@ export async function POST(request: Request) {
       "Content-Disposition": 'attachment; filename="inventory-report.xlsx"',
     } });
   } catch (error) {
+    if (error instanceof InventoryWorkbookLimitError) {
+      return errorResponse(request, new PublicError(error.message, 422), error.message);
+    }
     return errorResponse(request, error, "Unable to generate the scheduled inventory report.");
   }
 }

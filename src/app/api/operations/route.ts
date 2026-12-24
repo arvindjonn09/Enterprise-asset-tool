@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { AssetManagementConflictError } from "@/lib/assets/asset-management";
 import { completeStocktake, createStocktake, listOperations, markNotificationRead, openRepair, recordStocktakeObservation, scanStocktake, startStocktake, updateRepair, updateStocktakeObservation, witnessHandover } from "@/lib/operations/asset-operations";
-import { cancelHandover, createHandover, listHandoverWorkspace, makeHandoverDevicePermanent, recordHandoverInPerson, resendHandoverLink, returnHandoverDevice } from "@/lib/operations/handovers";
+import { cancelHandover, createHandover, listHandoverWorkspace, makeHandoverDevicePermanent, recordHandoverInPerson, resendHandoverLink, returnHandoverDevice, reviewHandoverStaffEmail, sendPreparedHandoverLink } from "@/lib/operations/handovers";
 import { errorResponse } from "@/lib/http/http-errors";
 import { requirePermission, type Permission } from "@/lib/auth/permissions";
 import { readJsonObject } from "@/lib/http/request-body";
@@ -19,6 +19,8 @@ const commandPermissions: Record<string, Permission> = {
   createHandover: "manage_asset_allocations",
   recordHandoverInPerson: "manage_asset_allocations",
   resendHandoverLink: "manage_asset_allocations",
+  sendPreparedHandoverLink: "manage_asset_allocations",
+  reviewHandoverStaffEmail: "manage_asset_allocations",
   cancelHandover: "manage_asset_allocations",
   makeHandoverDevicePermanent: "manage_asset_allocations",
   returnHandoverDevice: "manage_asset_allocations",
@@ -82,12 +84,14 @@ export async function POST(request: Request) {
       createHandover: () => createHandover(body, permission.user),
       recordHandoverInPerson: () => recordHandoverInPerson(body, permission.user),
       resendHandoverLink: () => resendHandoverLink(body, permission.user),
+      sendPreparedHandoverLink: () => sendPreparedHandoverLink(body, permission.user),
+      reviewHandoverStaffEmail: () => reviewHandoverStaffEmail(body, permission.user),
       cancelHandover: () => cancelHandover(body, permission.user),
       makeHandoverDevicePermanent: () => makeHandoverDevicePermanent(body, permission.user),
       returnHandoverDevice: () => returnHandoverDevice(body, permission.user),
       markNotificationRead: () => markNotificationRead(body, permission.user),
     };
-    return NextResponse.json({ result: await commands[action]() });
+    return NextResponse.json({ result: await commands[action]() }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     if (error instanceof AssetManagementConflictError) return NextResponse.json({ code: "EDIT_CONFLICT", error: error.message, current: error.current }, { status: 409 });
     return errorResponse(request, error, "Unable to save the workflow.");

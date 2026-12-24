@@ -1,14 +1,15 @@
 "use client";
 
 import "./assets-page.css";
+import { OutlookEmailDialog } from "../shared/outlook-email-dialog";
+import type { WorkflowEmailDraft } from "@/lib/email/mailer";
 import { AssetFiltersBar, filterAssetRows, type AssetFilters } from "./asset-filters";
 import { assetImportColumns, employeeImportColumns, employeeImportLimit, importAssetTypes, type ImportAssetType } from "@/lib/assets/import-templates";
-import { buildPeopleReportRows } from "@/lib/reporting/people-report";
-import type { SummaryType } from "@/lib/reporting/summary-report";
+import { Reports } from "@/components/reporting/reports-centre";
 import { ReportingManagerPicker } from "./reporting-manager-picker";
 import { BulkAllocationDialog } from "./bulk-allocation-dialog";
 import { AccessibleDialog } from "../shared/accessible-dialog";
-import { AssetAge, AssetWarnings, DiskEditor } from "./asset-register-fields";
+import { AssetAge, AssetStatusField, AssetWarnings, DiskEditor } from "./asset-register-fields";
 import { useAssetRegister } from "./use-asset-register";
 import { compareLifecycleEvents } from "@/lib/assets/lifecycle-order.mjs";
 import { assetPlaces, assetUsesPlace, conditionChoices, hardwareLabel, isDesktopRegister, storageLabel, type AssetWarning, type StorageDisk } from "@/lib/assets/desktop-register";
@@ -24,13 +25,12 @@ import {
 import Link from "next/link";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { clearInvalidOnInput, validateWholeForm } from "@/components/shared/form-validation";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowDownToLine,
   ArrowLeft,
   ArrowRightLeft,
   Building2,
-  ChevronRight,
   Download,
   FileClock,
   Filter,
@@ -44,14 +44,12 @@ import {
   RefreshCw,
   Search,
   Send,
-  ShieldCheck,
   ShoppingCart,
   Truck,
   Undo2,
   Upload,
   UserMinus,
   UserRound,
-  Users,
   Wrench,
   X,
 } from "lucide-react";
@@ -61,17 +59,21 @@ import { AppMobileNav } from "@/components/navigation/app-mobile-nav";
 import { ProductBrand } from "@/components/shared/product-brand";
 import { ExecutiveHome } from "@/components/dashboard/executive-home";
 import { SetupChecklist } from "@/components/dashboard/setup-checklist";
-import type { OverviewMode } from "@/lib/dashboard/user-priorities";
+import { ActivityHistory } from "./activity-history";
+import { focusRows } from "./report-focus";
+import { readOverviewScope, type OverviewMode } from "@/lib/dashboard/user-priorities";
 import { getWarrantyStatus } from "@/components/dashboard/warranty-summary";
 import {
   adapterSerialFromNotes,
+  assetModelOptional,
+  assetSerialRequired,
+  assetShowsComputerSpecs,
   assetTypes,
+  assetUsesAdapterSerial,
   modelsForBrand,
   purchaseCurrencies,
 } from "@/lib/assets/asset-specs";
-import { ReportBuilder } from "./report-builder";
-import { SummaryReportBuilder } from "./summary-report-builder";
-import { ScheduledInventoryReport } from "@/components/reporting/scheduled-inventory-report";
+import { assetStatusDescriptions, decommissionRetirementDeadline } from "@/lib/assets/asset-status";
 
 export type View =
   | "overview"
@@ -83,6 +85,7 @@ export type View =
   | "reports";
 type Row = Record<string, string> & { id: string };
 type Asset = Row & {
+  serialNumber: string;
   location: string;
   assetOwner: string;
   place: string;
@@ -127,6 +130,10 @@ type Employee = Row & {
   location: string;
   department: string;
   reportingManagerId: string;
+  reportingManagerName?: string;
+  jobTitle?: string;
+  corpState?: string;
+  corpCountry?: string;
 };
 type ReportingManager = {
   id: string;
@@ -151,6 +158,7 @@ type Allocation = Row & {
   employeeName: string;
   assetId: string;
   assetTag: string;
+  assetType?: string;
   assignedAt: string;
   returnedAt: string;
 };
@@ -202,7 +210,7 @@ type RepairHistoryEvent = {
   createdAt: string;
   actorName: string;
 };
-type Data = {
+export type Data = {
   assets: Asset[];
   employees: Employee[];
   reportingManagers: ReportingManager[];
@@ -326,10 +334,12 @@ export function AssetsPage({
   const pathname = usePathname();
   const router = useRouter();
   const topSearch = useRef<HTMLInputElement>(null);
-  const [view, setView] = useState<View>(initialView);
+  const requestedView = useSearchParams().get("view");
+  const view = pages.find(page => page.id === requestedView)?.id ?? initialView;
   const { data, loading, error, load } = useAssetRegister<Data>(blank);
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState("");
+  const [emailDrafts, setEmailDrafts] = useState<WorkflowEmailDraft[] | null>(null);
   const [dialog, setDialog] = useState<string | null>(null);
   const [bulkAllocationOpen, setBulkAllocationOpen] = useState(false);
   const [assetDefaults, setAssetDefaults] = useState<AssetDefaults>({
@@ -341,9 +351,7 @@ export function AssetsPage({
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const requested = params.get("view") as View | null;
     const viewTimer = window.setTimeout(() => {
-      if (pages.some((page) => page.id === requested)) setView(requested!);
       if (params.get("dialog") === "asset") {
         setAssetDefaults({
           barcode: params.get("barcode") || "",
@@ -400,8 +408,8 @@ export function AssetsPage({
   useEffect(() => {
     const focusSearch = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        topSearch.current?.focus();
+        const input = topSearch.current || document.querySelector<HTMLInputElement>(".rc-search input, .op-controls input[type=search]");
+        if (input) { event.preventDefault(); input.focus(); }
       }
     };
     window.addEventListener("keydown", focusSearch);
@@ -413,9 +421,8 @@ export function AssetsPage({
       router.push(`/assets?view=${next}`);
       return;
     }
-    setView(next);
     setQuery("");
-    router.replace(`${pathname}?view=${next}`, { scroll: false });
+    router.replace("/"+next, { scroll: false });
   }
 
   async function save(action: string, body: Record<string, unknown>) {
@@ -435,18 +442,7 @@ export function AssetsPage({
     setAssetDefaults({ barcode: "", serialNumber: "", location: "" });
     const linkNote = result.result?.handoverEmailSent === false ? " The handover confirmation link was not emailed; see Handovers." : "";
     setNotice((
-      action === "createDispatchRequest" || action === "updateDispatchRequest"
-        ? result.result?.emailSent
-          ? "Dispatch request saved and emailed to the dispatch team and reporting manager."
-          : "Dispatch request saved, but its email could not be sent. Use Resend request email."
-        : action === "completeDispatch"
-          ? result.result?.emailSent
-            ? "Dispatch completed and shipment details emailed."
-            : "Dispatch completed, but its shipment email could not be sent. Use Resend shipment email."
-          : action === "resendDispatchRequest" || action === "resendDispatch"
-            ? result.result?.emailSent
-              ? "Email sent successfully."
-              : "Email could not be sent. Check SMTP settings and retry."
+      Array.isArray(result.result?.emailDrafts) ? "Email ready for review in Outlook."
       : action === "return"
         ? body.resultingStatus === "Available"
           ? "Device returned to inventory and is instock for reassignment."
@@ -460,6 +456,7 @@ export function AssetsPage({
             : "Saved successfully.") + linkNote,
     );
     await load();
+    if (Array.isArray(result.result?.emailDrafts)) setEmailDrafts(result.result.emailDrafts);
     return "";
   }
 
@@ -483,10 +480,6 @@ export function AssetsPage({
     () => filter(data.allocations, query),
     [data.allocations, query],
   );
-  const filteredActivity = useMemo(
-    () => filter(data.activityLog, query),
-    [data.activityLog, query],
-  );
 
   return (
     <main className="app-shell asset-shell">
@@ -501,7 +494,7 @@ export function AssetsPage({
             <Building2 size={18} />
             {workspaceName}
           </div>
-          <label className="search-box">
+          {view === "reports" ? <div /> : <label className="search-box">
             <Search size={20} />
             <input
               ref={topSearch}
@@ -511,7 +504,7 @@ export function AssetsPage({
               placeholder="Search current view…"
             />
             <kbd>Ctrl + K</kbd>
-          </label>
+          </label>}
           <div className="top-actions">
             <span className="role-indicator">{data.permissions.roleLabel}</span>
             {view === "assets" && <button type="button" aria-label="Refresh assets" title="Refresh assets" disabled={loading} onClick={() => void load()}><RefreshCw size={18}/></button>}
@@ -552,7 +545,7 @@ export function AssetsPage({
           )
         ) : (
           <>
-            {view !== "overview" && <section className="module-head">
+            {view !== "overview" && view !== "reports" && <section className="module-head">
               <div>
                 <small>{data.permissions.roleLabel}</small>
                 <h1>{{ overview: "Overview", assets: "Asset register", employees: "Employees", allocations: "Assignments & returns", dispatch: "Dispatch", activity: "Activity log", reports: "Reports" }[view]}</h1>
@@ -585,7 +578,7 @@ export function AssetsPage({
               </div>
             </section>}
             {/* Dispatch is its own module in the sidebar; the asset-register tabs would only lead out of it. */}
-            {view !== "overview" && view !== "dispatch" && <nav className="module-tabs" aria-label="Asset Management pages">
+            {view !== "overview" && view !== "dispatch" && view !== "reports" && <nav className="module-tabs" aria-label="Asset Management pages">
               {pages.map((page) => (
                 <button
                   className={view === page.id ? "active" : ""}
@@ -627,7 +620,6 @@ export function AssetsPage({
                 assets={filteredAssets}
                 employees={filteredEmployees}
                 allocations={filteredAllocations}
-                activity={filteredActivity}
                 open={openDialog}
                 openBulkAllocation={() => setBulkAllocationOpen(true)}
                 save={save}
@@ -661,6 +653,7 @@ export function AssetsPage({
           await load();
         }}
       />}
+      {emailDrafts && <OutlookEmailDialog drafts={emailDrafts} close={() => setEmailDrafts(null)} />}
       <AppMobileNav isAdmin={isAdmin} canViewFinancials={canViewFinancials} />
     </main>
   );
@@ -675,7 +668,6 @@ function Content({
   assets,
   employees,
   allocations,
-  activity,
   open,
   openBulkAllocation,
   save,
@@ -689,12 +681,15 @@ function Content({
   assets: Asset[];
   employees: Employee[];
   allocations: Allocation[];
-  activity: Activity[];
   open: (value: string) => void;
   openBulkAllocation: () => void;
   save: (action: string, body: Record<string, unknown>) => Promise<string>;
   isAdmin: boolean;
 }) {
+  const params = useSearchParams();
+  const focus = params.get("focus");
+  const scope = readOverviewScope(params);
+  const filtered = focusRows(view, focus, scope, data, assets, allocations);
   const currentEmployees = new Map(data.allocations.filter(item => !item.returnedAt).map(item => [item.assetId, item.employeeName]));
   if (view === "overview")
     return <><SetupChecklist data={data} /><ExecutiveHome data={data} open={open} isAdmin={isAdmin} mode={overviewMode} /></>;
@@ -807,12 +802,13 @@ function Content({
     return (
       <List
         title="Assets"
-        subtitle="The organisation asset register and lifecycle state."
+        subtitle={filtered.label || "The organisation asset register and lifecycle state."}
         query={query}
         setQuery={setQuery}
         total={data.assets.length}
         filterOptions={data.assets}
-        rows={assets}
+        rows={filtered.assets}
+        clearHref={filtered.label ? "/assets" : undefined}
         columns={[
           "Asset Tag",
           "Type",
@@ -822,7 +818,7 @@ function Content({
           "Location",
           "Employee",
           "Storage",
-          "Years old",
+          focus === "warranty" ? "Warranty ends" : "Years old",
           "Actions",
         ]}
         actions={
@@ -865,7 +861,7 @@ function Content({
             asset.location || "—",
             currentEmployees.get(asset.id) || "Unassigned",
             storageLabel(asset.storageDisks,asset.storageKnown) || "Unknown",
-            <AssetAge key="age" start={asset.warrantyStartDate} initial={asset.yearsOld}/>,
+            focus === "warranty" ? formatDate(asset.warrantyEndDate) : <AssetAge key="age" start={asset.warrantyStartDate} initial={asset.yearsOld}/>,
             data.permissions.canManageRecords ? (
               <button
                 className="table-action"
@@ -885,11 +881,12 @@ function Content({
     return (
       <List
         title="Assignments & returns"
-        subtitle="Assignment, return and handover history."
+        subtitle={filtered.label || "Assignment, return and handover history."}
         query={query}
         setQuery={setQuery}
         total={data.allocations.length}
-        rows={allocations}
+        rows={filtered.allocations}
+        clearHref={filtered.label ? "/allocations" : undefined}
         columns={[
           "Employee",
           "Asset",
@@ -959,68 +956,38 @@ function Content({
       />
     );
   if (view === "dispatch")
-    return <DispatchPage data={data} save={save} />;
+    return <DispatchPage data={data} visibleDispatches={filtered.dispatches} save={save} subtitle={filtered.label} />;
   if (view === "activity")
-    return (
-      <List
-        title="Device activity log"
-        subtitle={data.permissions.canAudit
-          ? "Recent assignments, returns and recorded changes in this organisation."
-          : "Recent assignments and returns. Full asset change history requires audit access."}
-        query={query}
-        setQuery={setQuery}
-        total={data.activityLog.length}
-        rows={activity}
-        columns={[
-          "Action",
-          "Asset / Record",
-          "Employee",
-          "Performed By",
-          "When",
-          "Site / Result",
-        ]}
-        actions={<span className="activity-limit">Latest 200 events</span>}
-        cells={(row) => {
-          const item = row as Activity;
-          return [
-            <Pill key="action" value={item.action} />,
-            <strong key="asset">
-              {item.assetTag}
-              <small>{item.assetType}</small>
-            </strong>,
-            item.employeeName,
-            item.actorName,
-            formatTimestamp(item.occurredAt),
-            <span key="result">
-              {item.location || "—"}
-              <small>{item.result}</small>
-              {item.notes && (
-                <small className="log-notes">Notes: {item.notes}</small>
-              )}
-            </span>,
-          ];
-        }}
-      />
-    );
+    return <section className="page">
+      <Heading title={focus === "audit" && data.permissions.canAudit ? "Audit log" : "Device activity log"}
+        subtitle="Search all accessible events. Times are shown in Sydney time." />
+      <ActivityHistory key={focus || "all"} query={query} setQuery={setQuery} open={open}
+        audit={focus === "audit" && data.permissions.canAudit} canAudit={data.permissions.canAudit} canExport={data.permissions.canExport} />
+    </section>;
   return <Reports data={data} query={query} setQuery={setQuery} isAdmin={isAdmin} />;
 }
 
-function DispatchPage({ data, save }: { data: Data; save: (action: string, body: Record<string, unknown>) => Promise<string> }) {
+function DispatchPage({ data, save, subtitle, visibleDispatches }: { visibleDispatches: Dispatch[]; subtitle:string; data: Data; save: (action: string, body: Record<string, unknown>) => Promise<string> }) {
   const [editing, setEditing] = useState<Dispatch | null>(null);
   const [completing, setCompleting] = useState<Dispatch | null>(null);
   const [actionError, setActionError] = useState("");
-  async function resend(action: "resendDispatchRequest" | "resendDispatch", id: string) {
-    setActionError(await save(action, { id }));
+  const [preparingEmail, setPreparingEmail] = useState(false);
+  async function prepareEmail(action: "resendDispatchRequest" | "resendDispatch", id: string) {
+    setPreparingEmail(true);
+    try { setActionError(await save(action, { id, draftOnly: true })); }
+    catch { setActionError("Unable to open the email review. Try again."); }
+    finally { setPreparingEmail(false); }
   }
   return (
     <section className="page dispatch-page">
-      <Heading title="Dispatch" subtitle="Request device shipments, notify the dispatch team, and record tracking details." />
+      <Heading title="Dispatch" subtitle={subtitle || "Request device shipments, notify the dispatch team, and record tracking details."} />
+      {subtitle && <Link className="button" href="/dispatch">Show all dispatches</Link>}
       {data.permissions.canAllocate && <DispatchRequestForm data={data} save={save} />}
       {actionError && <div className="public-error" role="alert">{actionError}</div>}
       <section className="card">
-        <div className="card-head"><h2>Dispatch register</h2><span>{data.dispatches.length} requests</span></div>
+        <div className="card-head"><h2>Dispatch register</h2><span>{visibleDispatches.length} requests</span></div>
         <div className="dispatch-list">
-          {data.dispatches.map((dispatch) => (
+          {visibleDispatches.map((dispatch) => (
             <article key={dispatch.id} className="dispatch-card">
               <header>
                 <div><strong>{dispatch.employeeName}</strong><small>{dispatch.employeeNumber} · {dispatch.sourceLocation}</small></div>
@@ -1038,22 +1005,22 @@ function DispatchPage({ data, save }: { data: Data; save: (action: string, body:
               </dl>
               <div className="dispatch-devices">{dispatch.devices.map((device) => <span key={device.assetId}><strong>{device.assetTag}</strong> {device.assetType} · {[device.brand, device.model].filter(Boolean).join(" ")}</span>)}</div>
               <p className={dispatch.requestNotificationStatus === "failed" ? "dispatch-email failed" : "dispatch-email"}>
-                Request email: {dispatch.requestNotificationStatus}{dispatch.requestNotificationError ? ` — ${dispatch.requestNotificationError}` : ""}
+                Automatic request email: {dispatch.requestNotificationStatus === "pending" ? "No send recorded" : dispatch.requestNotificationStatus}{dispatch.requestNotificationError ? ` — ${dispatch.requestNotificationError}` : ""}
               </p>
-              {dispatch.status === "dispatched" && <p className={dispatch.notificationStatus === "failed" ? "dispatch-email failed" : "dispatch-email"}>Shipment email: {dispatch.notificationStatus}{dispatch.notificationError ? ` — ${dispatch.notificationError}` : ""}</p>}
+              {dispatch.status === "dispatched" && <p className={dispatch.notificationStatus === "failed" ? "dispatch-email failed" : "dispatch-email"}>Automatic shipment email: {dispatch.notificationStatus === "pending" ? "No send recorded" : dispatch.notificationStatus}{dispatch.notificationError ? ` — ${dispatch.notificationError}` : ""}</p>}
               {data.permissions.canAllocate && <div className="dispatch-actions">
                 {dispatch.status === "pending" ? <>
                   <button onClick={() => setEditing(dispatch)}>Edit</button>
-                  <button onClick={() => void resend("resendDispatchRequest", dispatch.id)}><Send size={15} />Resend request email</button>
+                  <button disabled={preparingEmail} onClick={() => void prepareEmail("resendDispatchRequest", dispatch.id)}><Send size={15} />Review request email</button>
                   <button className="primary" onClick={() => setCompleting(dispatch)}><Truck size={15} />Mark dispatched</button>
                 </> : <>
-                  <button onClick={() => void resend("resendDispatch", dispatch.id)}><Send size={15} />Resend shipment email</button>
+                  <button disabled={preparingEmail} onClick={() => void prepareEmail("resendDispatch", dispatch.id)}><Send size={15} />Review shipment email</button>
                   <Link className="button-link" href={`/dispatch/${dispatch.id}/print`}>Packing slip</Link>
                 </>}
               </div>}
             </article>
           ))}
-          {!data.dispatches.length && <Empty title="No dispatch requests" body="Create a request to allocate devices and notify the dispatch team." />}
+          {!visibleDispatches.length && <Empty title="No dispatch requests" body={subtitle ? "No pending dispatches match these filters." : "Create a request to allocate devices and notify the dispatch team."} />}
         </div>
       </section>
       {editing && <AccessibleDialog labelledBy="edit-dispatch-title" close={() => setEditing(null)}>
@@ -1077,10 +1044,17 @@ function DispatchRequestForm({ data, dispatch, save, close }: { data: Data; disp
   const [managerId, setManagerId] = useState(dispatch?.reportingManagerId || initialEmployee?.reportingManagerId || "");
   const [dispatchTeamEmail, setDispatchTeamEmail] = useState(dispatch?.dispatchTeamEmail || "");
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
   const activeEmployees = data.employees.filter((employee) => employee.status === "Active");
   const matches = employeeId ? [] : activeEmployees.filter((employee) => `${employee.fullName} ${employee.employeeId}`.toLowerCase().includes(employeeQuery.toLowerCase())).slice(0, 10);
   const currentAssetIds = new Set(dispatch?.devices.map((device) => device.assetId) || []);
-  const candidates = data.assets.filter((asset) => asset.location.toLowerCase() === sourceLocation.toLowerCase() && (asset.status === "Available" || currentAssetIds.has(asset.id)));
+  const dispatchedAllocations = new Set(data.dispatches.flatMap(request => request.devices.map(device => device.allocationId)));
+  const assignedToRecipient = new Set(data.allocations.filter(allocation =>
+    allocation.employeeId === employeeId && !allocation.returnedAt && !dispatchedAllocations.has(allocation.id)
+  ).map(allocation => allocation.assetId));
+  const candidates = data.assets.filter(asset => currentAssetIds.has(asset.id) ||
+    (asset.location.toLowerCase() === sourceLocation.toLowerCase() &&
+      (asset.status === "Available" || (asset.status === "Assigned" && assignedToRecipient.has(asset.id)))));
   const normalizedDeviceQuery = deviceQuery.toLowerCase();
   const matchingCandidates = normalizedDeviceQuery
     ? candidates.filter((asset) => [asset.assetTag, asset.assetType, asset.brand, asset.model, asset.serialNumber, asset.barcode, asset.processor, asset.ram, asset.ssd]
@@ -1092,40 +1066,48 @@ function DispatchRequestForm({ data, dispatch, save, close }: { data: Data; disp
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!assetIds.length) return setError("Select at least one instock device.");
+    if (!assetIds.length) return setError("Select at least one device.");
     const action = dispatch ? "updateDispatchRequest" : "createDispatchRequest";
     const managerValues = Object.fromEntries(new FormData(event.currentTarget));
-    const nextError = await save(action, { ...managerValues, id: dispatch?.id, expectedVersion: dispatch ? Number(dispatch.version) : undefined, employeeId, sourceLocation, assetIds, shippingAddress, dispatchTeamEmail });
+    setSaving(true);
+    const nextError = await save(action, { ...managerValues, draftOnly: true, id: dispatch?.id, expectedVersion: dispatch ? Number(dispatch.version) : undefined, employeeId, sourceLocation, assetIds, shippingAddress, dispatchTeamEmail }).catch(() => "Could not confirm the save. Refresh the dispatch register before retrying.");
+    setSaving(false);
     setError(nextError);
     if (!nextError) { close?.(); if (!dispatch) { setEmployeeId(""); setEmployeeQuery(""); setSourceLocation(""); setDeviceSearch(""); setDeviceQuery(""); setAssetIds([]); setShippingAddress(""); setManagerId(""); setDispatchTeamEmail(""); } }
   }
   return <form className="dispatch-request-form" onSubmit={submit}>
-    {!dispatch && <div className="employee-lookup"><label htmlFor="dispatch-employee-search">Employee</label><input id="dispatch-employee-search" value={employeeQuery} onChange={(event) => { setEmployeeQuery(event.target.value); setEmployeeId(""); }} placeholder="Search by employee name or ID" required />
+    {!dispatch && <div className="employee-lookup"><label htmlFor="dispatch-employee-search">Employee</label><input id="dispatch-employee-search" type="search" autoComplete="off" value={employeeQuery} onChange={(event) => { setEmployeeQuery(event.target.value); setEmployeeId(""); setAssetIds([]); }} placeholder="Search by employee name or ID" required />
       {!employeeId && employeeQuery && <div className="dispatch-options">{matches.map((employee) => <button type="button" key={employee.id} onClick={() => chooseEmployee(employee)}><strong>{employee.fullName}</strong><span>{employee.employeeId}</span></button>)}{!matches.length && <small>No active employees match.</small>}</div>}
     </div>}
     {dispatch && <p className="form-note">{dispatch.employeeName} ({dispatch.employeeNumber}) · {dispatch.sourceLocation}</p>}
     <Field label="Source inventory location"><select value={sourceLocation} disabled={Boolean(dispatch)} required onChange={(event) => { setSourceLocation(event.target.value); setDeviceSearch(""); setDeviceQuery(""); setAssetIds([]); }}><option value="">Select location</option>{data.referenceData.locations.map((location) => <option key={location}>{location}</option>)}</select></Field>
-    <fieldset className="dispatch-device-picker"><legend>Instock devices</legend>
-      {sourceLocation && candidates.length > 0 && <div className="employee-lookup dispatch-device-search"><label htmlFor="dispatch-device-search">Search devices</label><div><input id="dispatch-device-search" value={deviceSearch} onChange={(event) => setDeviceSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); setDeviceQuery(deviceSearch.trim()); } }} placeholder="Asset tag, serial, barcode, type or model" /><button type="button" onClick={() => setDeviceQuery(deviceSearch.trim())}><Search size={16} />Search</button></div></div>}
-      {sourceLocation ? matchingCandidates.map((asset) => <label key={asset.id}><input type="checkbox" checked={assetIds.includes(asset.id)} onChange={(event) => setAssetIds(event.target.checked ? [...assetIds, asset.id] : assetIds.filter((id) => id !== asset.id))} /><span><strong>{asset.assetTag}</strong>{asset.assetType} · {[asset.brand, asset.model].filter(Boolean).join(" ") || "No model"}<small>{[asset.processor, asset.ram, asset.ssd].filter(Boolean).join(" · ")}</small></span></label>) : <small>Select a location to see instock devices.</small>}
-      {sourceLocation && !candidates.length && <small>No devices are instock at this location.</small>}
-      {sourceLocation && candidates.length > 0 && !matchingCandidates.length && <small>No instock devices match “{deviceQuery}”.</small>}
+    <fieldset className="dispatch-device-picker"><legend>Devices available for dispatch{assetIds.length > 0 && " · " + assetIds.length + " selected"}</legend>
+      {sourceLocation && candidates.length > 0 && <div className="employee-lookup dispatch-device-search"><label htmlFor="dispatch-device-search">Search devices</label><div><input id="dispatch-device-search" type="search" enterKeyHint="search" value={deviceSearch} onChange={(event) => setDeviceSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); setDeviceQuery(deviceSearch.trim()); } }} placeholder="Asset tag, serial, barcode, type or model" /><button type="button" onClick={() => setDeviceQuery(deviceSearch.trim())}><Search size={16} />Search</button></div></div>}
+      {sourceLocation ? <div className="dispatch-device-results">{matchingCandidates.map((asset) => <label key={asset.id}><input type="checkbox" checked={assetIds.includes(asset.id)} onChange={(event) => setAssetIds(event.target.checked ? [...assetIds, asset.id] : assetIds.filter((id) => id !== asset.id))} /><span><strong>{asset.assetTag}</strong>{asset.assetType} · {[asset.brand, asset.model].filter(Boolean).join(" ") || "No model"}<small>{[asset.processor, asset.ram, asset.ssd].filter(Boolean).join(" · ")}</small></span></label>)}</div> : <small>Select a location to see devices.</small>}
+      {sourceLocation && !candidates.length && <small>No devices are eligible for this dispatch at this location.</small>}
+      {sourceLocation && candidates.length > 0 && !matchingCandidates.length && <small>No eligible devices match “{deviceQuery}”.</small>}
     </fieldset>
     <Field label="Shipping address"><textarea required maxLength={1000} value={shippingAddress} onChange={(event) => setShippingAddress(event.target.value)} /></Field>
     <Field label="Reporting manager"><ReportingManagerPicker key={`${employeeId}:${managerId}`} managers={data.reportingManagers.filter(manager => manager.email)} people={data.employees} selfId={employeeId} initialId={managerId} canAdd={data.permissions.canAllocate} context="dispatch" /></Field>
     <Field label="Dispatch team email"><input type="email" required value={dispatchTeamEmail} onChange={(event) => setDispatchTeamEmail(event.target.value)} placeholder="dispatch@example.com" /></Field>
     {error && <div className="public-error" role="alert">{error}</div>}
-    <div className="dialog-actions">{close && <button type="button" onClick={close}>Cancel</button>}<button className="primary" disabled={Boolean(missingForSave)} aria-describedby={missingForSave ? "dispatch-save-blocked" : undefined}>{dispatch ? "Save changes & email" : "Save dispatch request"}</button></div>
+    <div className="dialog-actions">{close && <button type="button" onClick={close}>Cancel</button>}<button className="primary" disabled={saving || Boolean(missingForSave)} aria-describedby={missingForSave ? "dispatch-save-blocked" : undefined}>{saving ? "Saving…" : "Save and review email"}</button></div>
     {missingForSave && <p id="dispatch-save-blocked" className="action-hint">To save, {missingForSave}.</p>}
   </form>;
 }
 
 function CompleteDispatchForm({ dispatch, data, save, close }: { dispatch: Dispatch; data: Data; save: (action: string, body: Record<string, unknown>) => Promise<string>; close: () => void }) {
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
   const couriers = data.couriers.filter((courier) => courier.location.toLowerCase() === dispatch.sourceLocation.toLowerCase());
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const body = Object.fromEntries(new FormData(event.currentTarget));
-    const nextError = await save("completeDispatch", { ...body, id: dispatch.id, expectedVersion: Number(dispatch.version) }); setError(nextError); if (!nextError) close();
+    setSaving(true);
+    const nextError = await save("completeDispatch", { ...body, draftOnly: true, id: dispatch.id, expectedVersion: Number(dispatch.version) })
+      .catch(() => "Could not confirm the save. Refresh the dispatch register before retrying.");
+    setSaving(false);
+    setError(nextError);
+    if (!nextError) close();
   }
   return <AccessibleDialog labelledBy="complete-dispatch-title" close={close}><div className="dialog-head"><h2 id="complete-dispatch-title">Mark dispatch complete</h2><button aria-label="Close" onClick={close}><X /></button></div><form className="dispatch-request-form" onSubmit={submit}>
     <p className="form-note">{dispatch.employeeName} · {dispatch.devices.length} device{dispatch.devices.length === 1 ? "" : "s"} from {dispatch.sourceLocation}</p>
@@ -1133,147 +1115,8 @@ function CompleteDispatchForm({ dispatch, data, save, close }: { dispatch: Dispa
     <Field label="Tracking ID"><input name="trackingId" required maxLength={200} /></Field>
     <Field label="Dispatch date"><input name="dispatchedAt" type="date" required defaultValue={today()} /></Field>
     {!couriers.length && <div className="public-error">Add a courier for {dispatch.sourceLocation} in Administration before completing this dispatch.</div>}{error && <div className="public-error" role="alert">{error}</div>}
-    <div className="dialog-actions"><button type="button" onClick={close}>Cancel</button><button className="primary" disabled={!couriers.length}>Mark dispatched & email</button></div>
+    <div className="dialog-actions"><button type="button" onClick={close}>Cancel</button><button className="primary" disabled={saving || !couriers.length}>{saving ? "Saving…" : "Mark dispatched and review email"}</button></div>
   </form></AccessibleDialog>;
-}
-
-function Reports({
-  data,
-  query,
-  setQuery,
-  isAdmin,
-}: {
-  data: Data;
-  query: string;
-  setQuery: (value: string) => void;
-  isAdmin: boolean;
-}) {
-  const [reportType, setReportType] = useState<SummaryType>("assets");
-  const hierarchy = data.referenceData.locationHierarchy;
-  const peopleRows = useMemo(() => buildPeopleReportRows(data.employees, data.allocations, hierarchy || []), [data.employees, data.allocations, hierarchy]);
-  const reportMeta = [
-    { icon: Laptop, label: "Complete asset register", detail: `${data.assets.length} records`, chip: "Open register" },
-    { icon: Users, label: "Current employee asset holdings", detail: `${data.allocations.filter((item) => !item.returnedAt).length} active`, chip: "Filtered view" },
-    { icon: ArrowRightLeft, label: "Assignment and return history", detail: `${data.allocations.length} events`, chip: "Open history" },
-    { icon: ShieldCheck, label: "Warranty expiry report", detail: `${data.metrics.expiringWarranties || 0} due soon`, chip: "Check coverage" },
-    { icon: Wrench, label: "Lost, stolen and repair assets", detail: `${data.metrics.needsAttention || 0} records`, chip: "Review items" },
-    {
-      icon: FileClock,
-      label: "User activity and audit report",
-      detail: data.permissions.canAudit
-        ? `${data.auditLog.length} recent events`
-        : "Auditor access required",
-      chip: "Audit log",
-    },
-  ];
-
-  const reports = reportMeta.filter((row) =>
-    `${row.label} ${row.detail}`.toLowerCase().includes(query.toLowerCase()),
-  );
-
-  return (
-    <section className="page">
-      <Heading
-        title="Reports"
-        subtitle="Organisation-scoped operational and audit reporting."
-        actions={data.permissions.canExport ? (
-          <a className="button" href="/api/assets?format=all-xlsx">
-            <Download size={16} />
-            Download all data
-          </a>
-        ) : undefined}
-      />
-      {isAdmin && <ScheduledInventoryReport view="report" />}
-      <ReportBuilder
-        assets={data.assets}
-        peopleRows={peopleRows}
-        reportType={reportType}
-        setReportType={setReportType}
-        canExport={data.permissions.canExport}
-      />
-      <SummaryReportBuilder
-        assets={data.assets}
-        peopleRows={peopleRows}
-        type={reportType}
-        locationHierarchy={hierarchy || []}
-        canExport={data.permissions.canExport}
-      />
-      <SearchBar
-        query={query}
-        setQuery={setQuery}
-        placeholder="Find a report…"
-      />
-      <div className="reports-grid">
-        {reports.map(({ icon: Icon, label, detail, chip }) => (
-          <button
-            type="button"
-            className="report-card"
-            key={label}
-            onClick={() => setQuery(label)}
-          >
-            <span className="report-icon" aria-hidden="true">
-              <Icon size={19} />
-            </span>
-            <div className="report-copy">
-              <h2>{label}</h2>
-              <p>{detail}</p>
-            </div>
-            <span className="report-chip">
-              {chip}
-              <ChevronRight size={15} aria-hidden="true" />
-            </span>
-          </button>
-        ))}
-      </div>
-      {!reports.length && (
-        <Empty
-          title="No reports match your search"
-          body="Clear the search to see all reports."
-        />
-      )}
-      {data.permissions.canAudit && (
-        <section className="audit-box">
-          <div className="audit-head">
-            <h3>Recent audit history</h3>
-            <span className="audit-tag">Immutable</span>
-          </div>
-          {data.auditLog.length ? (
-            <div
-              className="audit-list"
-              role="table"
-              aria-label="Recent audit history"
-            >
-              <div className="audit-row audit-head-row" role="row">
-                <span role="columnheader">Action</span>
-                <span role="columnheader">Actor</span>
-                <span role="columnheader">When</span>
-                <span role="columnheader">Status</span>
-              </div>
-              {data.auditLog.slice(0, 12).map((item) => (
-                <div className="audit-row" role="row" key={item.id}>
-                  <span className="audit-action" role="cell">
-                    {humanise(item.action)}
-                  </span>
-                  <span role="cell">{item.actorName}</span>
-                  <time role="cell" dateTime={item.createdAt}>
-                    {new Date(item.createdAt).toLocaleString("en-AU")}
-                  </time>
-                  <span className="audit-status" role="cell">
-                    Verified
-                  </span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <Empty
-              title="No audit events yet"
-              body="Material actions will appear here."
-            />
-          )}
-        </section>
-      )}
-    </section>
-  );
 }
 
 function List({
@@ -1289,6 +1132,7 @@ function List({
   add,
   id,
   filterOptions,
+  clearHref,
 }: {
   title: string;
   subtitle: string;
@@ -1302,12 +1146,13 @@ function List({
   add?: ReactNode;
   id?: string;
   filterOptions?: Row[];
+  clearHref?: string;
 }) {
   const [page, setPage] = useState(1);
   const [assetFilters, setAssetFilters] = useState<AssetFilters>({});
   if (filterOptions) rows = filterAssetRows(rows, assetFilters);
   const pageSize = 25;
-  const noResults = total > 0 && !rows.length;
+  const noResults = (total > 0 || !!clearHref) && !rows.length;
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
   const currentPage = Math.min(page, pages);
   const visibleRows = rows.slice(
@@ -1321,6 +1166,7 @@ function List({
   return (
     <section className="page">
       <Heading title={title} subtitle={subtitle} actions={actions} />
+      {clearHref && <a className="button" href={clearHref}>Show all</a>}
       {filterOptions ? <AssetFiltersBar rows={filterOptions} filters={assetFilters} onChange={value => { setAssetFilters(value); setPage(1); }} query={query} setQuery={updateQuery} /> : <SearchBar
         query={query}
         setQuery={updateQuery}
@@ -1386,6 +1232,7 @@ function List({
           }
           action={
             noResults ? (
+              clearHref ? <a className="button" href={clearHref}>Clear search and filters</a> :
               <button onClick={() => { updateQuery(""); setAssetFilters({}); }}>Clear search and filters</button>
             ) : (
               add
@@ -1600,8 +1447,10 @@ function Dialog({
     );
     if (editAsset || editEmployee) { body.id = (editAsset || editEmployee)!.id; body.expectedVersion = Number((editAsset || editEmployee)!.version); }
     if (formKind === "asset") {
-      body.storageDisks = storageDisks;
-      body.storageKnown = storageKnown;
+      if (editAsset || assetShowsComputerSpecs(selectedAssetType)) {
+        body.storageDisks = storageDisks;
+        body.storageKnown = storageKnown;
+      }
       body.confirmedWarningFields = new FormData(event.currentTarget).getAll("confirmedWarningFields");
     }
     if (offboardTarget) body.employeeId = offboardTarget.id;
@@ -1762,7 +1611,7 @@ function Dialog({
                 />
               )}
             </Field>
-            <Field label="Model">
+            <Field label={assetModelOptional(selectedAssetType) ? "Model (optional)" : "Model"}>
               <ReferenceInput
                 key={selectedBrand}
                 name="model"
@@ -1783,6 +1632,7 @@ function Dialog({
               <input
                 name="serialNumber"
                 className="uppercase"
+                required={assetSerialRequired(selectedAssetType) && (!editAsset || !assetSerialRequired(editAsset.assetType) || Boolean(editAsset.serialNumber))}
                 defaultValue={String(editAsset?.serialNumber || assetDefaults.serialNumber)}
               />
             </Field>
@@ -1793,6 +1643,11 @@ function Dialog({
                 defaultValue={String(editAsset?.barcode || assetDefaults.barcode)}
               />
             </Field>
+            {!editAsset && assetUsesAdapterSerial(selectedAssetType) && (
+              <Field label="Adapter serial number">
+                <input name="adapterSerialNumber" />
+              </Field>
+            )}
             <Field label="Location" required={!editAsset} hint={!data.referenceData.locations.length && <AdminSetupHint data={data} list="locations" />}>
               <ReferenceInput
                 name="location"
@@ -1801,28 +1656,7 @@ function Dialog({
                 placeholder="Add locations in Administration"
               />
             </Field>
-            <Field label="Status">
-              {editAsset &&
-              ["Assigned", "Retired", "Decommissioned", "Disposed"].includes(
-                editAsset.status,
-              ) ? (
-                <input name="status" value={editAsset.status} readOnly />
-              ) : (
-                <select
-                  name="status"
-                  defaultValue={editAsset?.status || "Available"}
-                >
-                  {["Available", "Reserved", "In Repair", "Lost", "Stolen"].map(
-                    (value) => (
-                      <option key={value} value={value}>{value === "Available" ? "Instock" : value}</option>
-                    ),
-                  )}
-                  {data.permissions.canDecommission && (!editAsset || editAsset.status === "Available") && (
-                    <option value="Retired">Retired</option>
-                  )}
-                </select>
-              )}
-            </Field>
+            <AssetStatusField status={editAsset?.status} canRetire={data.permissions.canDecommission} />
             <Field label="Condition">
               <select
                 name="condition"
@@ -2491,7 +2325,7 @@ function Dialog({
             <p className="decommission-ready">No active assignment</p>
           </>
         )}
-        {formKind === "asset" && (
+        {formKind === "asset" && (editAsset || assetShowsComputerSpecs(selectedAssetType)) && (
           <>
             <h3 className="form-section">Hardware specifications</h3>
             <p className="form-note">
@@ -2898,7 +2732,7 @@ function AssetLifecycleDetails({
               </button>
             )
           )}
-          {data.permissions.canDecommission && !terminal && (
+          {data.permissions.canDecommission && !terminal && !decommission && (
             <button
               className="danger-action"
               disabled={Boolean(current)}
@@ -2914,6 +2748,7 @@ function AssetLifecycleDetails({
         <article>
           <span>Current status</span>
           <Pill value={asset.status} />
+          <small>{assetStatusDescriptions[asset.status]}</small>
         </article>
         <article>
           <span>Location</span>
@@ -3051,7 +2886,7 @@ function AssetLifecycleDetails({
               </p>
             )}
           </section>
-          {terminal && (
+          {(terminal || decommission) && (
             <section className="lifecycle-card">
               <h2>Decommission details</h2>
               {decommission ? (
@@ -3341,8 +3176,8 @@ function Import({
         <small>
           {employees
             ? "Required: Employee Name and Email (rows without them are skipped). A missing or unknown Work Location is flagged ⚠, but the employee is still added."
-            : assetMode === "update" ? "Match by serial number or barcode. Set Status to Retired and leave Employee Email blank to retire an unassigned Instock device. To assign an unallocated Instock or Reserved device, enter Employee Email. Blank cells keep saved details."
-            : "New devices need Brand, Model Number, Location, Status and a serial number or barcode. To assign an unallocated Instock or Reserved device, enter its serial number or barcode and the Employee Email."}{" "}
+            : assetMode === "update" ? `Match by serial number or barcode. Blank cells keep saved details. To retire an unassigned Instock device, set Status to Retired and leave Employee Email blank. This also works for Decommissioned devices through ${decommissionRetirementDeadline}. To assign an unallocated Instock or Reserved device, enter Employee Email.`
+            : `New devices need Brand, Location, Status and ${selectedType && assetSerialRequired(selectedType) ? "a manufacturer serial number" : "a serial number or barcode"}. ${selectedType && assetModelOptional(selectedType) ? "Model Number is optional." : "Model Number is required."} To assign an unallocated Instock or Reserved device, enter its serial number or barcode and the Employee Email.`}{" "}
           Maximum {employees ? "2,000" : "1,000"} rows.
         </small>
         {!employees && assetMode === "create" && selectedType === "Desktop" && <small className="import-file-hint">The existing desktop register, including its PowerEdge servers, is also supported.</small>}
@@ -3586,11 +3421,6 @@ function formatMoney(minor: string, currency: string) {
     currency: currency || "AUD",
     currencyDisplay: "code",
   }).format(Number(minor || 0) / 100);
-}
-function humanise(value: string) {
-  return value
-    .replaceAll("_", " ")
-    .replace(/^./, (letter) => letter.toUpperCase());
 }
 function normaliseHeader(value: string) {
   return value

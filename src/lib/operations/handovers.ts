@@ -6,12 +6,13 @@ import { singleEmail, type getSessionUser } from "@/lib/auth/auth-store";
 import { getDb, randomId } from "@/lib/database/assets-db";
 import { AssetManagementConflictError, AssetManagementError, AssetManagementNotFoundError, assignAsset, migrateAssetManagementSchema, returnAsset } from "@/lib/assets/asset-management";
 import { notifyOwners } from "@/lib/operations/asset-operations";
-import { sendHandoverEmail, type HandoverEmailDevice } from "@/lib/email/mailer";
+import { sendHandoverEmail, type HandoverEmailDevice, type WorkflowEmailDraft } from "@/lib/email/mailer";
 
 // Grouped equipment handovers: one record, one confirmation link and one issue email per set of devices.
 // Temporary = the allocation has an expected return date; "make permanent" clears it.
 type SessionUser = NonNullable<ReturnType<typeof getSessionUser>>;
 type RequestRow = { id: string; status: string; version: number };
+export type HandoverEmailDraft = WorkflowEmailDraft & { directSend?: { id: string; expectedVersion: number; token: string } };
 const statusLabels: Record<string, string> = { awaiting: "Awaiting confirmation", received: "Received", problem: "Problem reported", cancelled: "Cancelled" };
 const deliveryLabels: Record<string, string> = { posted: "Posted / courier", in_person: "In person" };
 const invalidLink = "This handover link is invalid or has expired.";
@@ -172,24 +173,27 @@ function queueEmail(companyId: string, to: string, subject: string, body: string
     values (?,?,?,?,?,'pending',?,?,'onboarding')`).run(randomId("outbox"), companyId, to, subject, body, nowIso(), nowIso());
 }
 
+function handoverLinkMessage(companyId: string, context: ReturnType<typeof emailContext>, token: string) {
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/$/, "");
+  return { companyId, to: context.employeeEmail, cc: [], subject: `Equipment handover: please confirm receipt`,
+      heading: "Equipment handover", intro: `Hello ${context.employeeName},\n\nIT has issued the devices below to you. Please confirm whether you received them.`,
+      details: context.details, devices: context.devices, link: `${appUrl}/handover?token=${encodeURIComponent(token)}` };
+}
+
 /** Emails the one-time link to the employee only. Never queued, so the raw token is not stored. */
-async function sendLink(companyId: string, requestId: string, token: string, actorId: string | null, actorName: string) {
-  let context: ReturnType<typeof emailContext>;
-  try { context = emailContext(companyId, requestId); }
-  catch { logEvent(companyId, requestId, "link_failed", "The confirmation link could not be prepared. Use Resend link.", actorId, actorName); return false; }
+async function sendLink(companyId: string, requestId: string, token: string, actorId: string | null, actorName: string, context?: ReturnType<typeof emailContext>) {
+  try { context ??= emailContext(companyId, requestId); }
+  catch { logEvent(companyId, requestId, "link_failed", "The confirmation link could not be prepared. Use Prepare new confirmation email.", actorId, actorName); return false; }
   if (!context.employeeEmail) {
     logEvent(companyId, requestId, "link_not_sent", "The employee has no work email. Record receipt in person.", actorId, actorName);
     return false;
   }
-  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/$/, "");
   try {
-    await sendHandoverEmail({ companyId, to: context.employeeEmail, cc: [], subject: `Equipment handover: please confirm receipt`,
-      heading: "Equipment handover", intro: `Hello ${context.employeeName},\n\nIT has issued the devices below to you. Please confirm whether you received them.`,
-      details: context.details, devices: context.devices, link: `${appUrl}/handover?token=${encodeURIComponent(token)}` });
+    await sendHandoverEmail(handoverLinkMessage(companyId, context, token));
     logEvent(companyId, requestId, "link_sent", `Confirmation link emailed to ${context.employeeEmail}.`, actorId, actorName);
     return true;
   } catch {
-    logEvent(companyId, requestId, "link_failed", `The confirmation link could not be emailed to ${context.employeeEmail}. Use Resend link.`, actorId, actorName);
+    logEvent(companyId, requestId, "link_failed", `The confirmation link could not be emailed to ${context.employeeEmail}. Use Prepare new confirmation email.`, actorId, actorName);
     return false;
   }
 }
@@ -230,8 +234,39 @@ export async function notifyIssuedHandover(actor: SessionUser, requestId: string
   return linkEmailed;
 }
 
+export async function draftIssuedHandover(actor: SessionUser, requestId: string, token: string, includeStaff = true, draftVersion?: number) {
+  const companyId = company(actor);
+  const context = emailContext(companyId, requestId);
+  const drafts: HandoverEmailDraft[] = [];
+  if (context.employeeEmail) {
+    const draft = await sendHandoverEmail(handoverLinkMessage(companyId, context, token), true);
+    drafts.push(draftVersion === undefined ? draft : { ...draft, directSend: { id: requestId, expectedVersion: draftVersion, token } });
+    logEvent(companyId, requestId, "link_prepared", "Confirmation email prepared for Outlook.", actor.id, staffName(actor));
+  }
+  if (includeStaff) drafts.push(...await handoverStaffDrafts(companyId, context));
+  return drafts;
+}
+
+async function handoverStaffDrafts(companyId: string, context: ReturnType<typeof emailContext>) {
+  const staff = [...new Set(context.staff)].filter((email) => email !== context.employeeEmail);
+  if (!staff.length) return [];
+  return [await sendHandoverEmail({
+    companyId, to: staff[0], cc: staff.slice(1), subject: "Equipment handover: " + context.employeeName + " · Devices issued",
+    heading: "Equipment handover", intro: "Devices issued.", details: context.details, devices: context.devices,
+  }, true)];
+}
+
+export async function reviewHandoverStaffEmail(input: Record<string, unknown>, actor: SessionUser) {
+  const companyId = company(actor);
+  const id = clean(input.id);
+  const request = loadRequest(companyId, id);
+  if (request.status !== "awaiting" && request.status !== "problem") throw new AssetManagementError("Only an open handover has a staff issue email.");
+  return { emailDrafts: await handoverStaffDrafts(companyId, emailContext(companyId, id)) };
+}
+
 export async function createHandover(input: Record<string, unknown>, actor: SessionUser) {
   const created = createHandoverRecord(input, actor);
+  if (input.draftOnly === true) return { id: created.id, emailDrafts: await draftIssuedHandover(actor, created.id, created.token, true, 1) };
   return { id: created.id, linkEmailed: await notifyIssuedHandover(actor, created.id, created.token) };
 }
 
@@ -269,7 +304,34 @@ export async function resendHandoverLink(input: Record<string, unknown>, actor: 
     if (request.status === "problem") logEvent(companyId, id, "problem_resolved", notes, actor.id, staffName(actor));
     logEvent(companyId, id, "link_reissued", "A new confirmation link was issued; earlier links no longer work.", actor.id, staffName(actor));
   })();
+  if (input.draftOnly === true) return { id, version: version + 1, emailDrafts: await draftIssuedHandover(actor, id, token, false, version + 1) };
   return { id, version: version + 1, linkEmailed: await sendLink(companyId, id, token, actor.id, staffName(actor)) };
+}
+
+export async function sendPreparedHandoverLink(input: Record<string, unknown>, actor: SessionUser) {
+  const companyId = company(actor);
+  const id = clean(input.id);
+  const version = expectedVersion(input.expectedVersion);
+  const token = clean(input.token, 43);
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new AssetManagementError(invalidLink);
+  const database = getDb();
+  const context = database.transaction(() => {
+    const request = loadRequest(companyId, id);
+    if (request.version !== version) throw new AssetManagementConflictError({ id, version: request.version });
+    const valid = database.prepare(`select 1 from asset_handover_requests
+      where company_id=? and id=? and status='awaiting' and token_hash=? and expires_at>?`).get(companyId, id, hash(token), nowIso());
+    if (!valid) throw new AssetManagementError("This confirmation link has expired or is no longer current. Prepare a new confirmation email.");
+    const draftContext = emailContext(companyId, id);
+    if (!draftContext.employeeEmail || draftContext.employeeEmail !== clean(input.expectedRecipient))
+      throw new AssetManagementError("The employee's work email has changed or is missing. Prepare a new confirmation email.");
+    const lastLinkEvent = database.prepare(`select action from asset_handover_events where company_id=? and request_id=?
+      and action in ('link_reissued', 'link_direct_send_started') order by rowid desc limit 1`).pluck().get(companyId, id);
+    if (lastLinkEvent === "link_direct_send_started")
+      throw new AssetManagementError("Direct sending was already attempted for this link. Check the handover history.");
+    logEvent(companyId, id, "link_direct_send_started", "Direct confirmation email requested.", actor.id, staffName(actor));
+    return draftContext;
+  }).immediate();
+  return { linkEmailed: await sendLink(companyId, id, token, actor.id, staffName(actor), context) };
 }
 
 export async function cancelHandover(input: Record<string, unknown>, actor: SessionUser) {

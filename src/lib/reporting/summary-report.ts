@@ -1,4 +1,5 @@
-import { geographyFor, type Geography } from "@/lib/dashboard/location-summary";
+import { assetReportGeography } from "./asset-report";
+import type { Geography } from "@/lib/dashboard/location-summary";
 import type { PeopleReportRow } from "./people-report";
 
 // Count records grouped by row fields and split by column fields.
@@ -46,12 +47,12 @@ export function statusGroup(status: string) {
 }
 
 function summaryValues(asset: SummaryAsset, hierarchy: Geography[]) {
-  const geo = geographyFor(asset.location, hierarchy);
+  const geo = assetReportGeography(asset.location, hierarchy);
   return {
-    region: geo.region || "Unclassified",
-    country: geo.country || "Unclassified",
-    state: geo.area || "Unclassified",
-    place: geo.location || "Location not recorded",
+    region: geo.region,
+    country: geo.country,
+    state: geo.state,
+    place: geo.location,
     assetType: asset.assetType || "Not recorded",
     statusGroup: statusGroup(asset.status),
     status: asset.status === "Available" ? "In stock" : asset.status || "Not recorded",

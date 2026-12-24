@@ -2,7 +2,7 @@ import "server-only";
 import type { getSessionUser } from "@/lib/auth/auth-store";
 import { getDb, listTaxonomy } from "@/lib/database/assets-db";
 import { migrateOnboardingSchema } from "@/lib/onboarding/onboarding";
-import { geographyFor, matchesOverviewScope, overviewRegions, type Scope } from "./location-summary";
+import { geographyFor, matchesOverviewScope, overviewCountry, overviewRegions, type Scope } from "./location-summary";
 import { buildUserPriorities, priorityMatches, type PriorityPeriod, type PriorityRecord, type PriorityStatus } from "./user-priorities";
 
 type Actor = NonNullable<ReturnType<typeof getSessionUser>>;
@@ -20,7 +20,8 @@ export function getUserPriorities(actor: Actor, period: PriorityPeriod, scope: S
     select o.id, 'offboarding' as key, coalesce(json_extract(o.data,'$.location'),'') as location, o.end_date as date
     from asset_offboardings o where o.company_id=? and o.status!='completed'
   `).all(actor.companyId, actor.companyId) as Scheduled[];
-  const column = (geo: ReturnType<typeof geographyFor>) => scope.region ? geo.country || "Unclassified" : geo.region || "Unclassified";
+  const column = (geo: ReturnType<typeof geographyFor>) => scope.region ? overviewCountry(geo.country) || "Unclassified" : geo.region || "Unclassified";
+  const selectedColumn = scope.region ? overviewCountry(selection?.column || "") : selection?.column || "";
   const records = scheduled.flatMap(row => {
     const geo = geographyFor(row.location, hierarchy);
     return matchesOverviewScope(geo, scope) ? [{ id: row.id, key: row.key, column: column(geo), date: row.date }] : [];
@@ -31,6 +32,6 @@ export function getUserPriorities(actor: Actor, period: PriorityPeriod, scope: S
   const today = ["year", "month", "day"].map(type => parts.find(part => part.type === type)!.value).join("-");
   return {
     ...buildUserPriorities(records, scope.region ? columns.sort((a, b) => a.localeCompare(b)) : overviewRegions(columns), period, today),
-    ...(selection ? { matchingIds: records.filter(record => record.key === selection.work && (!selection.column || record.column.trim().toLowerCase() === selection.column.trim().toLowerCase()) && priorityMatches(record, period, today, selection.status)).map(record => record.id) } : {}),
+    ...(selection ? { matchingIds: records.filter(record => record.key === selection.work && (!selectedColumn || record.column.trim().toLowerCase() === selectedColumn.trim().toLowerCase()) && priorityMatches(record, period, today, selection.status)).map(record => record.id) } : {}),
   };
 }

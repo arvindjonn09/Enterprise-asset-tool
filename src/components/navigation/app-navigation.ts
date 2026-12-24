@@ -50,11 +50,9 @@ export const appNavigation: AppNavItem[] = [
   { href: "/knowledge-base", label: "Knowledge base", icon: BookOpenText, group: "Help", knowledgeBase: true },
 ];
 
-export const mobilePrimaryNavigation: AppNavItem[] = [
-  appNavigation[0],
-  { href: "/repairs", label: "Work", icon: Wrench, group: "Operations" },
-  appNavigation[1],
-];
+export const mobilePrimaryNavigation = appNavigation.filter(({ href }) =>
+  ["/overview", "/assets", "/handovers", "/dispatch"].includes(href)
+);
 
 export function visibleNavigation(canAdmin: boolean, canViewFinancials: boolean, financialOnly = false, canViewKnowledgeBase = false) {
   if (financialOnly) return appNavigation.filter((item) => item.href === "/financials" || item.href === "/help-resources");

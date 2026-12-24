@@ -38,3 +38,9 @@ export function sydneyDate(now: Date) {
   const part = (type: string) => parts.find((item) => item.type === type)?.value || "";
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
+
+export function warrantyDue(asset: Pick<WarrantyAsset, "status" | "warrantyEndDate">, today: string) {
+  if (!today || ["Retired", "Disposed", "Decommissioned"].includes(asset.status)) return false;
+  const days = (Date.parse(asset.warrantyEndDate) - Date.parse(today)) / 86400000;
+  return days >= 0 && days <= 90;
+}

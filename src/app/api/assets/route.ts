@@ -16,6 +16,7 @@ import {
   deleteReferenceItem,
   deleteReportingManager,
   getAssetManagement,
+  getActivityPage,
   notifyDispatch,
   notifyDispatchRequest,
   notifyReportingManager,
@@ -32,24 +33,28 @@ import { requirePermission, type Permission } from "@/lib/auth/permissions";
 import { roleHasPermission } from "@/lib/auth/permissions";
 import { errorResponse } from "@/lib/http/http-errors";
 import { readJsonObject } from "@/lib/http/request-body";
-import { issueHandover, notifyIssuedHandover } from "@/lib/operations/handovers";
+import { draftIssuedHandover, issueHandover, notifyIssuedHandover } from "@/lib/operations/handovers";
+import { parseActivityFilters } from "@/lib/assets/activity-filters";
+import { activityWorkbook } from "@/lib/reporting/activity-workbook";
 import writeXlsxFile from "write-excel-file/node";
 import { assetUsesPlace } from "@/lib/assets/desktop-register";
 import {
   assetReportColumns,
-  assetReportValues,
+  assetReportGeography,
+  assetReportSheet,
   createAssetReportPdf,
   createPeopleReportPdf,
-  filterAssetReport,
+  buildAssetReportRows,
   type AssetReportRow,
 } from "@/lib/reporting/asset-report";
 import {
   buildPeopleReportRows,
   filterPeopleReport,
+  peopleReportColumns,
   peopleReportCountry,
   peopleReportEmploymentTypes,
-  peopleReportColumns,
-  peopleReportValues,
+  peopleReportSheets,
+  peopleReportState,
   type PeopleReportAllocation,
   type PeopleReportEmployee,
   type PeopleReportFilters,
@@ -76,6 +81,35 @@ export async function GET(request: Request) {
 
     const search = new URL(request.url).searchParams;
     const format = search.get("format");
+    if (format === "activity" || format === "activity-xlsx") {
+      const download = format === "activity-xlsx";
+      if (download && !roleHasPermission(permission.user.role, "export_asset_reports"))
+        return NextResponse.json({ error: "Permission denied." }, { status: 403 });
+      const filters = parseActivityFilters(request.headers.get("X-Activity-Filters"));
+      if (!filters) return NextResponse.json({error:"Choose valid activity filters."}, {status:400});
+      let query: string;
+      try { query = decodeURIComponent(request.headers.get("X-Activity-Search") || ""); }
+      catch { return NextResponse.json({ error: "Invalid activity search." }, { status: 400 }); }
+      const page = Number(search.get("page") ?? 1);
+      const audit = search.get("audit") === "1";
+      if (audit && !roleHasPermission(permission.user.role, "view_asset_audit"))
+        return NextResponse.json({ error: "Permission denied." }, { status: 403 });
+      if (query.length > 256 || !Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(page * 25))
+        return NextResponse.json({ error: "Invalid activity page or search." }, { status: 400 });
+      const result = getActivityPage(permission.user, query, download ? 1 : page, audit, filters, download);
+      if (download) {
+        if (result.more) return NextResponse.json({error:"Narrow the filters before exporting."}, {status:413});
+        return new NextResponse(await activityWorkbook(result), {headers:{
+          "Cache-Control":"private, no-store",
+          "Content-Disposition":'attachment; filename="activity.xlsx"',
+          "Content-Type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "X-Content-Type-Options":"nosniff",
+        }});
+      }
+      return NextResponse.json(result, {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
     if (format === "import-template") {
       const { role, companyId } = permission.user;
       if (!companyId || !roleHasPermission(role, "manage_asset_records"))
@@ -91,7 +125,9 @@ export async function GET(request: Request) {
         "Cache-Control": "private, no-store",
       } });
     }
-    const data = getAssetManagement(permission.user);
+    const includeModelCatalogue = search.get("modelCatalogue") === "1"
+      && roleHasPermission(permission.user.role, "manage_asset_reference_data");
+    const data = getAssetManagement(permission.user, includeModelCatalogue);
     if (format) {
       if (!data.permissions.canExport)
         return NextResponse.json(
@@ -113,29 +149,40 @@ export async function GET(request: Request) {
           { error: "Choose Excel or PDF as the report format." },
           { status: 400 },
         );
+      const selected = params.getAll("column");
+      const permitted: readonly string[] = reportType === "people" ? peopleReportColumns : assetReportColumns;
+      if (selected.some(name => !permitted.includes(name)) || new Set(selected).size !== selected.length)
+        return NextResponse.json({ error: "Choose valid report columns." }, { status: 400 });
       if (reportType === "people") {
+        if (params.getAll("devices").length > 1 || !["0", "1"].includes(params.get("devices") ?? "1"))
+          return NextResponse.json({ error: "Choose whether to include current devices." }, { status: 400 });
         if (format !== "xlsx" && format !== "pdf")
           return NextResponse.json({ error: "Choose Excel or PDF for the people report." }, { status: 400 });
         const reportRows = peopleRows();
+        const country = peopleReportCountry(params.get("country") || "");
         const filters: PeopleReportFilters = {
           employmentType: params.get("employmentType") || "",
           region: params.get("region") || "",
-          country: peopleReportCountry(params.get("country") || ""),
-          state: params.get("state") || "",
+          country,
+          state: peopleReportState(country, params.get("state") || ""),
           location: params.get("location") || "",
           deviceStatus: params.get("deviceStatus") || "",
+          deviceCount: params.get("deviceCount") || "",
         };
-        const valid = (value: string, key: keyof PeopleReportFilters) => {
+        const valid = (value: string | undefined, key: keyof PeopleReportFilters) => {
           if (!value) return true;
           if (key === "employmentType") return peopleReportEmploymentTypes.some(type => type === value);
           if (key === "deviceStatus") return value === "Assigned" || value === "Not assigned";
+          if (key === "deviceCount") return /^(0|[1-9]\d*)$/.test(value) && Number.isSafeInteger(Number(value));
           return reportRows.some((row) => row[key] === value);
         };
+        if (filters.deviceStatus && filters.deviceCount && (filters.deviceStatus === "Assigned") !== (Number(filters.deviceCount) > 0))
+          return NextResponse.json({ error: "Device count conflicts with device status." }, { status: 400 });
         if (!(Object.keys(filters) as Array<keyof PeopleReportFilters>).every((key) => valid(filters[key], key)))
           return NextResponse.json({ error: "Choose valid report filters." }, { status: 400 });
         const filteredRows = filterPeopleReport(reportRows, filters);
         if (format === "xlsx") {
-          const workbook = await writeXlsxFile([peopleReportColumns.map((value) => ({ value, fontWeight: "bold" as const })), ...filteredRows.map(peopleReportValues)]).toBuffer();
+          const workbook = await writeXlsxFile(peopleReportSheets(filteredRows, selected, params.get("devices") !== "0")).toBuffer();
           const body = new Uint8Array(workbook.length);
           body.set(workbook);
           return new NextResponse(body, {
@@ -225,17 +272,27 @@ export async function GET(request: Request) {
         });
       }
       const filters = {
+        region: params.get("region")?.trim() || "",
+        country: peopleReportCountry(params.get("country") || ""),
         location: params.get("location") || "",
+        state: params.get("state") || "",
+        brand: params.get("brand") || "",
+        model: params.get("model") || "",
         assetType: params.get("assetType") || "",
         status: params.get("status") || "",
       };
+      const sites = [...new Set(data.assets.map(asset => asset.location))].map(location => assetReportGeography(location, hierarchy));
       const storedStatus = filters.status === "Instock" ? "Available" : filters.status;
       const valid = (
         value: string,
-        key: "location" | "assetType" | "status",
+        key: "assetType" | "status" | "brand" | "model",
       ) => !value || data.assets.some((asset) => asset[key] === value);
       if (
-        !valid(filters.location, "location") ||
+        (filters.region && !sites.some(site => site.region === filters.region)) ||
+        (filters.country && !sites.some(site => site.country === filters.country)) ||
+        (filters.location && !sites.some(site => site.location === filters.location)) ||
+        (filters.state && !sites.some(site => site.state === filters.state)) ||
+        !valid(filters.brand, "brand") || !valid(filters.model, "model") ||
         !valid(filters.assetType, "assetType") ||
         !valid(storedStatus, "status")
       )
@@ -243,18 +300,13 @@ export async function GET(request: Request) {
           { error: "Choose valid report filters." },
           { status: 400 },
         );
-      const reportFilters = { ...filters, status: storedStatus };
-      const reportRows = filterAssetReport(
-        data.assets as unknown as AssetReportRow[],
-        reportFilters,
-      );
+      const reportRows = buildAssetReportRows(data.assets as unknown as AssetReportRow[], { ...filters, status: storedStatus }, data, hierarchy);
 
       if (format === "xlsx") {
         const includePlace = reportRows.some(row => assetUsesPlace(row.assetType)) || (!reportRows.length && assetUsesPlace(filters.assetType));
-        const workbook = await writeXlsxFile([
-          assetReportColumns.filter(value => value !== "Place" || includePlace).map((value) => ({ value, fontWeight: "bold" })),
-          ...reportRows.map((row) => assetReportValues(row, includePlace)),
-        ]).toBuffer();
+        if (!includePlace && selected.includes("Place"))
+          return NextResponse.json({ error: "Place is unavailable for this selection." }, { status: 400 });
+        const workbook = await writeXlsxFile([assetReportSheet(reportRows, includePlace, selected)]).toBuffer();
         const body = new Uint8Array(workbook.length);
         body.set(workbook);
         return new NextResponse(body, {
@@ -316,6 +368,8 @@ export async function GET(request: Request) {
           asset.warrantyStartDate,
           asset.yearsOld,
           asset.warnings?.map(w=>w.message).join("; ") || "",
+          asset.region,
+          asset.country,
         ]
           .filter((_, index) => index !== 23 || includePlace)
           .map(escape)
@@ -323,7 +377,7 @@ export async function GET(request: Request) {
       });
       return new NextResponse(
         [
-          "Asset Tag,Asset Type,Brand,Model,Processor,RAM,Storage,Serial Number,Status,Condition,Location,Vendor,PO Number,Invoice Date,Currency,Purchase Price,Warranty End Date,Decommission Date,Decommission Reason,Decommission Details,Final Outcome,Recipient,Asset Owner,Place,Storage Disks,Storage Known,Warranty Start Date,Years old,Warnings".split(",").filter(value => value !== "Place" || includePlace).join(","),
+          "Asset Tag,Asset Type,Brand,Model,Processor,RAM,Storage,Serial Number,Status,Condition,Location,Vendor,PO Number,Invoice Date,Currency,Purchase Price,Warranty End Date,Decommission Date,Decommission Reason,Decommission Details,Final Outcome,Recipient,Asset Owner,Place,Storage Disks,Storage Known,Warranty Start Date,Years old,Warnings,Region,Country".split(",").filter(value => value !== "Place" || includePlace).join(","),
           ...rows,
         ].join("\n"),
         {
@@ -488,28 +542,34 @@ async function save(request: Request, status: number) {
         const dispatch = createDispatchRequest(body, permission.user);
         result = {
           ...dispatch,
-          emailSent: await notifyDispatchRequest(dispatch.id, permission.user),
+          ...await notifyDispatchRequest(dispatch.id, permission.user, body.draftOnly === true),
         };
         break;
       }
       case "updateDispatchRequest": {
         const dispatch = updateDispatchRequest(body, permission.user);
-        result = { ...dispatch, emailSent: await notifyDispatchRequest(dispatch.id, permission.user) };
+        result = { ...dispatch, ...await notifyDispatchRequest(dispatch.id, permission.user, body.draftOnly === true) };
         break;
       }
       case "completeDispatch": {
         const { dispatch, handover } = getDb().transaction(() => {
           const completed = completeDispatch(body, permission.user);
-          return { dispatch: completed, handover: issueHandover(completed.employeeId, completed.allocationIds, { delivery: "posted", location: completed.location, notes: completed.notes }, permission.user) };
+          return { dispatch: completed, handover: completed.allocationIds.length ? issueHandover(completed.employeeId, completed.allocationIds, { delivery: "posted", location: completed.location, notes: completed.notes }, permission.user) : null };
         })();
-        const handoverEmailSent = await notifyIssuedHandover(permission.user, handover.id, handover.token);
-        result = { id: dispatch.id, version: dispatch.version, emailSent: await notifyDispatch(dispatch.id, permission.user), handoverId: handover.id, handoverEmailSent };
+        if (body.draftOnly === true) {
+          const shipment = await notifyDispatch(dispatch.id, permission.user, true);
+          const handoverDrafts = handover ? await draftIssuedHandover(permission.user, handover.id, handover.token) : [];
+          result = { id: dispatch.id, version: dispatch.version, handoverId: handover?.id, emailDrafts: [...(shipment.emailDrafts || []), ...handoverDrafts] };
+          break;
+        }
+        const handoverEmailSent = handover ? await notifyIssuedHandover(permission.user, handover.id, handover.token) : undefined;
+        result = { id: dispatch.id, version: dispatch.version, ...await notifyDispatch(dispatch.id, permission.user), handoverId: handover?.id, handoverEmailSent };
         break;
       }
       case "resendDispatchRequest": {
         const dispatchId = typeof body.id === "string" ? body.id.trim() : "";
         if (!dispatchId) throw new AssetManagementError("Dispatch request is required.");
-        result = { id: dispatchId, emailSent: await notifyDispatchRequest(dispatchId, permission.user) };
+        result = { id: dispatchId, ...await notifyDispatchRequest(dispatchId, permission.user, body.draftOnly === true) };
         break;
       }
       case "resendDispatch": {
@@ -518,7 +578,7 @@ async function save(request: Request, status: number) {
           throw new AssetManagementError("Dispatch is required.");
         result = {
           id: dispatchId,
-          emailSent: await notifyDispatch(dispatchId, permission.user),
+          ...await notifyDispatch(dispatchId, permission.user, body.draftOnly === true),
         };
         break;
       }
@@ -586,7 +646,7 @@ async function save(request: Request, status: number) {
       body.id.trim()
         ? 200
         : status;
-    return NextResponse.json({ result }, { status: responseStatus });
+    return NextResponse.json({ result }, { status: responseStatus, headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     if (error instanceof AssetManagementConflictError) {
       return NextResponse.json(
@@ -599,6 +659,8 @@ async function save(request: Request, status: number) {
       );
     }
     const message = error instanceof Error ? error.message : "";
+    if (error instanceof AssetManagementError && error.status)
+      return errorResponse(request, error, "Unable to save asset-management record.");
     const serialConflict = /manufacturer serial number .*already/i.test(
       message,
     );

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import "./scheduled-inventory-report.css";
 
 const endpoint = "/api/scheduled-inventory-report";
@@ -35,6 +35,7 @@ type Report = {
   countries: string[];
   assetTypes: string[];
   brands: string[];
+  modelFilters?: Record<string, string[]>;
   columns: string[];
   threshold: number;
 };
@@ -44,6 +45,7 @@ type Configuration = {
   options: {
     geography: { region: string; country: string; location: string }[];
     brands: string[];
+    modelsByBrand: Record<string, string[]>;
     assetTypes: string[];
     recipients: { email: string; name: string }[];
   };
@@ -52,13 +54,13 @@ type Configuration = {
 
 type WorksheetRow = (string | number | null)[];
 type Sheet = { name: string; rows: WorksheetRow[]; headerIndex: number; rowKinds: string[] };
-type ListField = Exclude<keyof Report, "threshold">;
+type ListField = Exclude<keyof Report, "threshold" | "modelFilters">;
 type Choice = string | string[];
 
 const unique = (values: string[]) => Array.from(new Set(values.filter(Boolean)));
 const toggle = (items: string[], item: string) => items.includes(item) ? items.filter(value => value !== item) : [...items, item];
 
-async function inventoryRequest(init: RequestInit = {}) {
+async function inventoryRequest(init: RequestInit = {}, sending = false) {
   const response = await fetch(endpoint, {
     ...init,
     cache: "no-store",
@@ -66,6 +68,10 @@ async function inventoryRequest(init: RequestInit = {}) {
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({})) as { error?: string };
+    if (sending && response.status >= 500) {
+      const detail = response.status === 502 && body.error ? body.error : "Delivery unconfirmed.";
+      throw new Error(detail + " Check the sending mailbox before resending.");
+    }
     throw new Error(body.error || "Unable to open the scheduled inventory report.");
   }
   return response;
@@ -83,11 +89,12 @@ function choicesText(items: string[]) {
 
 function ChoiceList({ choices, selected, onToggle }: { choices: Choice[]; selected: string[]; onToggle: (value: string) => void }) {
   if (!choices.length) return <p className="inventory-hint">No options are configured.</p>;
+  const checked = new Set(selected);
   return <div className="inventory-choices">
     {choices.map(choice => {
       const [value, label] = typeof choice === "string" ? [choice, choice] : choice;
       return <label className="inventory-check" key={value}>
-        <input type="checkbox" checked={selected.includes(value)} onChange={() => onToggle(value)} />{label}
+        <input type="checkbox" checked={checked.has(value)} onChange={() => onToggle(value)} />{label}
       </label>;
     })}
   </div>;
@@ -100,11 +107,25 @@ function ReportEditor({ report, options, onChange }: {
 }) {
   const regions = unique([...knownRegions, ...options.geography.map(entry => entry.region)]);
   const countriesIn = (region: string) => unique(options.geography.filter(entry => entry.region === region).map(entry => entry.country));
+  const modelFilters = report.modelFilters ?? {};
+  const selectedBrands = options.brands.filter(brand => report.brands.includes(brand));
+  function changeBrands(brands: string[]) {
+    onChange({ ...report, brands, modelFilters: Object.fromEntries(
+      Object.entries(modelFilters).filter(([brand]) => brands.includes(brand)),
+    ) });
+  }
+  function changeModels(brand: string, models?: string[]) {
+    const entries = Object.entries(modelFilters).filter(([name]) => name !== brand);
+    if (models !== undefined) entries.push([brand, models]);
+    onChange({ ...report, modelFilters: Object.fromEntries(entries) });
+  }
   function edit(field: ListField, value: string) {
     const values = toggle(report[field], value);
     if (field === "regions") {
       const allowed = values.flatMap(countriesIn);
       onChange({ ...report, regions: values, countries: report.countries.filter(country => allowed.includes(country)) });
+    } else if (field === "brands") {
+      changeBrands(values);
     } else {
       onChange({ ...report, [field]: values });
     }
@@ -132,11 +153,31 @@ function ReportEditor({ report, options, onChange }: {
     <fieldset><legend>Brands</legend>
       <ChoiceList choices={options.brands} selected={report.brands} onToggle={value => edit("brands", value)} />
       {options.brands.length > 1 && <div className="inventory-actions">
-        <button type="button" onClick={() => onChange({ ...report, brands: options.brands })}>Select all brands</button>
-        <button type="button" onClick={() => onChange({ ...report, brands: [] })}>Clear brands</button>
+        <button type="button" onClick={() => changeBrands(options.brands)}>Select all brands</button>
+        <button type="button" onClick={() => changeBrands([])}>Clear brands</button>
       </div>}
-      <p className="inventory-hint">Selecting a brand includes all its models that match the other filters.</p>
+      <p className="inventory-hint">All models are included for each selected brand by default.</p>
     </fieldset>
+    {selectedBrands.length > 0 && <fieldset><legend>Models</legend>
+      {selectedBrands.map(brand => {
+        const available = options.modelsByBrand[brand] ?? [];
+        const custom = Object.hasOwn(modelFilters, brand);
+        const selected = custom ? modelFilters[brand] : available;
+        const choices = unique([...available, ...selected]);
+        const availableSet = new Set(available);
+        return <details className="inventory-model-group" key={brand} open>
+          <summary>{brand} · {custom ? `${selected.length} of ${choices.length} selected` : `All models (${available.length})`}</summary>
+          <div role="group" aria-label={`${brand} models`}>
+            <ChoiceList choices={choices.map(model => availableSet.has(model) ? model : [model, `${model} (no longer available)`])}
+              selected={selected} onToggle={model => changeModels(brand, toggle(selected, model))} />
+            {choices.length > 0 && <div className="inventory-actions">
+              <button type="button" onClick={() => changeModels(brand)} disabled={!custom}>Include all models</button>
+              <button type="button" onClick={() => changeModels(brand, [])} disabled={custom && !selected.length}>Clear models</button>
+            </div>}
+          </div>
+        </details>;
+      })}
+    </fieldset>}
     <details open>
       <summary>Workbook columns</summary>
       <ChoiceList choices={columns} selected={report.columns} onToggle={value => edit("columns", value)} />
@@ -149,6 +190,16 @@ function ReportEditor({ report, options, onChange }: {
   </>;
 }
 
+function DeliverySwitch({ enabled, onChange, disabled }: {
+  enabled: boolean; onChange: (enabled: boolean) => void; disabled?: boolean;
+}) {
+  return <label className="inventory-switch">
+    Scheduled delivery
+    <input type="checkbox" role="switch" checked={enabled} disabled={disabled}
+      onChange={event => onChange(event.target.checked)} />
+  </label>;
+}
+
 function DeliveryEditor({ delivery, options, onChange }: {
   delivery: Delivery;
   options: Configuration["options"]["recipients"];
@@ -156,14 +207,17 @@ function DeliveryEditor({ delivery, options, onChange }: {
 }) {
   const [selected, select] = useState("");
   const zoneList = useId();
+  const emailList = useId();
+  const address = selected.trim().toLowerCase();
+  const eligible = options.some(user => user.email === address);
+  const added = delivery.recipients.includes(address);
   const addRecipient = () => {
-    if (!options.some(user => user.email === selected) || delivery.recipients.includes(selected)) return;
-    onChange({ ...delivery, recipients: [...delivery.recipients, selected] });
+    if (!eligible || added || delivery.recipients.length >= 25) return;
+    onChange({ ...delivery, recipients: [...delivery.recipients, address] });
     select("");
   };
   return <>
-    <label className="inventory-check"><input type="checkbox" checked={delivery.enabled}
-      onChange={event => onChange({ ...delivery, enabled: event.target.checked })} />Enable scheduled delivery</label>
+    <DeliverySwitch enabled={delivery.enabled} onChange={enabled => onChange({ ...delivery, enabled })} />
     <fieldset>
       <legend>Recipients</legend>
       {delivery.recipients.length > 0 && <ul className="inventory-recipients">
@@ -173,15 +227,20 @@ function DeliveryEditor({ delivery, options, onChange }: {
         </li>)}
       </ul>}
       <div className="inventory-recipient-row">
-        <select aria-label="Select recipient" value={selected} onChange={event => select(event.target.value)}>
-          <option value="">Select a recipient</option>
+        <input type="email" aria-label="Recipient email" autoComplete="off" list={emailList}
+          placeholder="Enter or choose an email" value={selected} onChange={event => select(event.target.value)}
+          onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); addRecipient(); } }} />
+        <datalist id={emailList}>
           {options.filter(user => !delivery.recipients.includes(user.email)).map(user =>
-            <option key={user.email} value={user.email}>{user.name ? `${user.name} (${user.email})` : user.email}</option>
-          )}
-        </select>
-        <button type="button" disabled={!selected} onClick={addRecipient}>Add email</button>
+            <option key={user.email} value={user.email}>{user.name}</option>)}
+        </datalist>
+        <button type="button" disabled={!eligible || added || delivery.recipients.length >= 25} onClick={addRecipient}>Add email</button>
       </div>
-      <p className="inventory-hint">{options.length ? "Choose one or more organisation users with report access." : "There are no eligible recipients in this organisation."}</p>
+      <p className="inventory-hint" aria-live="polite">{delivery.recipients.length >= 25 ? "You can add up to 25 recipients."
+        : added ? "This email is already on the list."
+        : !options.length ? "No verified organisation users have access to this report."
+        : address && !eligible ? "Choose a verified organisation user with report access."
+        : "Select Add email for each recipient, then save your email settings."}</p>
     </fieldset>
     <div className="inventory-fields">
       <label className="inventory-field">Frequency<select value={delivery.frequency}
@@ -241,7 +300,12 @@ function WorkbookPreview({ sheets }: { sheets: Sheet[] }) {
   </div>;
 }
 
-export function ScheduledInventoryReport({ view }: { view: "report" | "delivery" }) {
+export function ScheduledInventoryReport({ view: initialView }: { view: "report" | "delivery" }) {
+  const [view, setView] = useState(initialView);
+  const editor = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => {
+    if (view === "delivery" && initialView === "report") editor.current?.querySelector<HTMLInputElement>('input[type="email"]')?.focus();
+  }, [view, initialView]);
   const title = view === "delivery" ? "Inventory report email" : "Scheduled inventory report";
   const heading = useId();
   const [config, setConfig] = useState<Configuration | null>(null);
@@ -250,6 +314,10 @@ export function ScheduledInventoryReport({ view }: { view: "report" | "delivery"
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const [email, setEmail] = useState("");
+  const [emailStatus, setEmailStatus] = useState("");
+  const [emailError, setEmailError] = useState("");
+  const emailList = useId();
   const [showEmail, setShowEmail] = useState(false);
   const [sheets, setSheets] = useState<Sheet[] | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -289,6 +357,30 @@ export function ScheduledInventoryReport({ view }: { view: "report" | "delivery"
       setStatus(message);
     } catch (failure) {
       setError((failure as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendNow(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !config) return;
+    const recipient = email.trim().toLowerCase();
+    setEmailStatus("");
+    setEmailError("");
+    if (!config.options.recipients.some(user => user.email === recipient)) {
+      setEmailError("Choose a verified organisation user with access to this report.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await inventoryRequest({ method: "POST", body: JSON.stringify({
+        format: "email", email: recipient, revision: config.settings.revision, requestId: crypto.randomUUID(),
+      }) }, true);
+      setEmailStatus("Report sent to " + recipient + ".");
+      setEmail("");
+    } catch (failure) {
+      setEmailError(failure instanceof TypeError ? "Delivery unconfirmed. Check your mailbox before resending." : (failure as Error).message);
     } finally {
       setBusy(false);
     }
@@ -345,17 +437,34 @@ export function ScheduledInventoryReport({ view }: { view: "report" | "delivery"
   }
 
   const savedDelivery = config.settings.delivery;
+  const toggleSchedule = (enabled: boolean) => {
+    const edited = JSON.stringify(delivery) !== JSON.stringify(savedDelivery);
+    if (edited || (enabled && (!savedDelivery.recipients.length || missingRecipients))) {
+      changeDelivery({ ...delivery, enabled });
+      setView("delivery");
+      setStatus(edited ? "Review your changes and save email settings to apply them." : "Add an eligible recipient and save email settings to turn on delivery.");
+      return;
+    }
+    void save({ delivery: { ...savedDelivery, enabled } }, enabled ? "Scheduled delivery is on." : "Scheduled delivery is off.");
+  };
   const lastDelivery = config.lastDelivery;
-  const deliveryStatus = savedDelivery.enabled ? "Scheduled" : "Paused";
-  const lastDeliveryLabel = lastDelivery && lastDelivery.status.replace(/_/g, " ").replace(/^./, first => first.toUpperCase());
+  const eligibleCount = savedDelivery.recipients.filter(email => config.options.recipients.some(user => user.email === email)).length;
+  const missingRecipients = eligibleCount < savedDelivery.recipients.length;
+  const deliveryStatus = savedDelivery.enabled ? (eligibleCount ? "Scheduled" : "Needs eligible recipient") : "Paused";
+  const lastDeliveryLabel = lastDelivery?.status === "sending" ? "Delivery unconfirmed"
+    : lastDelivery?.status === "failed" ? "Failed" : "Sent";
   return <section id="scheduled-inventory-report" className="inventory-cards" aria-labelledby={heading}>
     <div className="inventory-card">
+      {initialView === "report" && <div className="inventory-actions">
+        <button type="button" disabled={busy} aria-pressed={view === "report"} onClick={() => setView("report")}>Report contents</button>
+        <button type="button" disabled={busy} aria-pressed={view === "delivery"} onClick={() => setView("delivery")}>Email &amp; schedule</button>
+      </div>}
       <div className="inventory-card-heading">
         <h2 id={heading}>{title}</h2>
         <p>{view === "delivery" ? "Choose who receives the Excel attachment and when it goes out." : "Choose which assets and columns go into the Excel attachment."}</p>
       </div>
       {view === "delivery" ? <form onSubmit={event => { event.preventDefault(); void save({ delivery }, "Email settings saved."); }}>
-        <fieldset className="inventory-editor" disabled={busy} aria-label="Email settings">
+        <fieldset ref={editor} className="inventory-editor" disabled={busy} aria-label="Email settings">
           <DeliveryEditor delivery={delivery} options={config.options.recipients} onChange={changeDelivery} />
           <div className="inventory-actions">
             <button type="submit" className="primary">Save email settings</button>
@@ -386,24 +495,39 @@ export function ScheduledInventoryReport({ view }: { view: "report" | "delivery"
     </div>
     <section className="inventory-card inventory-summary" aria-label="Delivery summary">
       <div className="inventory-summary-heading"><h3>{view === "delivery" ? "Delivery summary" : "Email delivery"}</h3><span className="inventory-pill">{deliveryStatus}</span></div>
+      {view === "report" && <DeliverySwitch enabled={savedDelivery.enabled} disabled={busy} onChange={toggleSchedule} />}
+      {!savedDelivery.enabled && !savedDelivery.recipients.length &&
+        <p className="inventory-hint">Delivery starts off. Add a recipient in email settings, turn on scheduled delivery and save.</p>}
       <dl>
         <dt>Schedule</dt><dd>{scheduleText(savedDelivery)}</dd>
         <dt>Recipients</dt><dd>{choicesText(savedDelivery.recipients)}</dd>
         <dt>Attachment</dt><dd>Inventory report (.xlsx)</dd>
         <dt>Included statuses</dt><dd>{choicesText(config.settings.report.statuses)}</dd>
-        <dt>Last delivery</dt><dd>{lastDelivery ? `${lastDeliveryLabel} · ${new Date(lastDelivery.at).toLocaleString()}` : "No delivery recorded"}</dd>
+        <dt>Last scheduled delivery</dt><dd>{lastDelivery ? `${lastDeliveryLabel} · ${new Date(lastDelivery.at).toLocaleString()}` : "No delivery recorded"}</dd>
       </dl>
       <p className="inventory-hint">The report uses inventory as of the time it runs.</p>
+      {missingRecipients && <p className="inventory-hint">Some saved recipients are no longer eligible. Update them in email settings.</p>}
       <div className="inventory-actions">
-        {view === "delivery" ? <Link href="/reports#scheduled-inventory-report">Manage report contents</Link> :
-          <>
-            <Link href="/admin/settings#scheduled-inventory-report">Edit email settings</Link>
-            <button type="button" disabled={busy || (!savedDelivery.enabled && !savedDelivery.recipients.length)}
-              onClick={() => void save({ delivery: { ...savedDelivery, enabled: !savedDelivery.enabled } }, savedDelivery.enabled ? "Delivery paused." : "Delivery resumed.")}>
-              {savedDelivery.enabled ? "Pause delivery" : "Resume delivery"}
-            </button>
-          </>}
+        {view === "delivery" ? (initialView === "report" ? <button type="button" onClick={() => setView("report")}>Manage report contents</button> : <Link href="/reports/scheduled">Manage report contents</Link>) :
+          <button type="button" disabled={busy} onClick={() => setView("delivery")}>Edit email settings</button>}
       </div>
+      <form className="inventory-send" onSubmit={sendNow}>
+        <h3>Send a copy now</h3>
+        <p className="inventory-hint">Send the saved report once, even while scheduled delivery is off.</p>
+        <label className="inventory-field">Recipient email
+          <input type="email" list={emailList} required disabled={busy} autoComplete="off"
+            placeholder="Enter or choose an email" value={email}
+            onChange={event => { setEmail(event.target.value); setEmailStatus(""); setEmailError(""); }} />
+        </label>
+        <datalist id={emailList}>{config.options.recipients.map(user =>
+          <option key={user.email} value={user.email}>{user.name}</option>)}</datalist>
+        <p className="inventory-hint">{config.options.recipients.length
+          ? "Only verified organisation users with report access can receive a copy."
+          : "No verified organisation users have access to this report."}</p>
+        <button type="submit" className="primary" disabled={busy || !email.trim() || !config.options.recipients.length}>Send now</button>
+        {emailStatus && <p role="status">{emailStatus}</p>}
+        {emailError && <p role="alert">{emailError}</p>}
+      </form>
     </section>
     {view === "report" && sheets && <section className="inventory-card inventory-preview"><WorkbookPreview sheets={sheets} /></section>}
   </section>;

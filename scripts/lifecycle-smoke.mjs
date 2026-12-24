@@ -178,21 +178,22 @@ try {
 
   const device = { action: 'saveAsset', assetType: 'Monitor', location: 'Canberra', condition: 'Good' };
   assert.equal((await action({ ...device, id: 'asset_test', expectedVersion: 1, status: 'Retired' })).status, 400);
-  const registered = await action({ ...device, barcode: 'RET-CREATE', status: 'Retired' });
+  const registered = await action({ ...device, serialNumber: 'RET-CREATE-SERIAL', barcode: 'RET-CREATE', status: 'Retired' });
   assert.equal(registered.status, 201);
   const createdRetired = (await registered.json()).result.id;
-  const stocked = await action({ ...device, barcode: 'RET-EDIT', status: 'Available' });
+  const stockedDevice = { ...device, serialNumber: 'RET-EDIT-SERIAL', barcode: 'RET-EDIT' };
+  const stocked = await action({ ...stockedDevice, status: 'Available' });
   assert.equal(stocked.status, 201);
   const stockedId = (await stocked.json()).result.id;
   database.prepare("update users set role = 'engineer' where id = ?").run(userId);
   try {
-    const denied = await action({ ...device, id: stockedId, barcode: 'RET-EDIT', expectedVersion: 1, status: 'Retired' });
+    const denied = await action({ ...stockedDevice, id: stockedId, expectedVersion: 1, status: 'Retired' });
     assert.equal(denied.status, 400);
     assert.match((await denied.json()).error, /Allocation permission is required/);
   } finally {
     database.prepare("update users set role = 'company_admin' where id = ?").run(userId);
   }
-  assert.equal((await action({ ...device, id: stockedId, barcode: 'RET-EDIT', expectedVersion: 1, status: 'Retired' })).status, 200);
+  assert.equal((await action({ ...stockedDevice, id: stockedId, expectedVersion: 1, status: 'Retired' })).status, 200);
   const retiredInventory = (await (await fetch(`${origin}/api/assets`, { headers: { cookie } })).json()).assets;
   for (const id of [createdRetired, stockedId]) {
     const retired = retiredInventory.find(asset => asset.id === id);

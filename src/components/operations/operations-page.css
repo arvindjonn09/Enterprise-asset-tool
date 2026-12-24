@@ -102,7 +102,7 @@
 .photo-result.unexpected{border-color:color-mix(in srgb,var(--warning) 55%,var(--border))}
 .photo-result.error,.photo-result.needs_review{border-color:color-mix(in srgb,var(--danger) 45%,var(--border))}
 .already-listed{color:var(--success)!important;font-weight:700}
-.photo-device-form{display:grid;gap:7px;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:5px}
+.photo-device-form{align-items:start;display:grid;gap:7px;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:5px}
 .photo-device-form label{display:grid;gap:3px}
 .photo-device-form label span,.photo-device-form>small{color:var(--muted);font-size:10px}
 .photo-device-form input,.photo-device-form select{background:var(--surface-soft);border:1px solid var(--border);border-radius:7px;color:var(--text);min-width:0;padding:7px}
@@ -110,6 +110,19 @@
 .photo-device-form>div{display:flex;gap:6px}
 .photo-device-form>div button{font-size:11px;padding:7px}
 .stocktake-photo-panel .photo-device-form .primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.photo-device-form > .stocktake-model-field { display: grid; gap: 7px; grid-column: auto; min-width: 0; }
+.photo-results :is(.stocktake-model-picker, .stocktake-photo-text) > summary { display: list-item; cursor: pointer; }
+.stocktake-model-picker[open] > :not(summary), .stocktake-photo-text[open] > :not(summary) { margin-top: 8px; }
+.stocktake-model-picker small, .stocktake-photo-text small { display: block; color: var(--muted); }
+.stocktake-model-picker input, .stocktake-photo-text textarea { width: 100%; min-width: 0; }
+.stocktake-photo-text textarea { display: block; border: 1px solid var(--border); border-radius: 7px; padding: 8px; color: var(--text); background: var(--surface); font: inherit; user-select: text; resize: vertical; }
+.stocktake-model-options { list-style: none; margin: 0; max-height: 200px; overflow: auto; padding: 0; }
+.stocktake-model-options button { min-height: 44px; text-align: left; width: 100%; overflow-wrap: anywhere; }
+@media (max-width: 460px) {
+  .stocktake-photo-panel .photo-result { grid-template-columns: minmax(0, 1fr); }
+  .stocktake-photo-panel .photo-result > a:first-child { width: 76px; }
+  .stocktake-photo-text textarea, .photo-device-form .stocktake-model-picker input { font-size: 16px; }
+}
 .spin{animation:photo-spin 1s linear infinite}
 @keyframes photo-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.camera-guide-box{box-shadow:none;transition:none}}

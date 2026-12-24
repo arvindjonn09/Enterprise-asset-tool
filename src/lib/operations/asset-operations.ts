@@ -143,7 +143,7 @@ export function listOperations(actor: SessionUser) {
     referenceData: {
       locations: database.prepare(`select name from company_reference_items where company_id=? and type='location' order by lower(name)`).pluck().all(companyId),
       brands: database.prepare(`select name from company_reference_items where company_id=? and type='brand' order by lower(name)`).pluck().all(companyId),
-      models: database.prepare(`select name from company_reference_items where company_id=? and type='model' order by lower(name)`).pluck().all(companyId),
+      models: database.prepare(`select distinct name from company_reference_items where company_id=? and type='model' order by lower(name)`).pluck().all(companyId),
       assetTypes: [...assetTypes],
     },
     repairs: database.prepare(`select repairs.id,repairs.asset_id as assetId,assets.name as assetTag,repairs.title,

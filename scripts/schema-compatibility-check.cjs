@@ -10,6 +10,7 @@ const sourcePaths = {
   "financial-schema.ts": "src/lib/finance/financial-schema.ts",
   "mailbox-settings.mjs": "src/lib/microsoft/mailbox-settings.mjs",
   "assets-db.ts": "src/lib/database/assets-db.ts",
+  "asset-model-uniqueness.ts": "src/core/database/migrations/asset-model-uniqueness.ts",
   "schema-v11-compatibility.ts": "src/lib/database/schema-v11-compatibility.ts",
   "schema-v11-contract.json": "src/lib/database/schema-v11-contract.json"
 };
@@ -19,6 +20,7 @@ const context = vm.createContext({ Database, resolveWritableDbPath: () => ':memo
 function load(text) {
   vm.runInContext(stripTypeScriptTypes(text.replace(/\bexport /g, '')), context);
 }
+load(source('asset-model-uniqueness.ts').slice(source('asset-model-uniqueness.ts').indexOf('const legacyUnique')));
 load('let db; ' + between(source('assets-db.ts'), 'export function getDb()', 'export function randomId'));
 const financial = source('financial-schema.ts');
 load(`const migrateFinancialSchema = (() => { ${financial.slice(financial.indexOf('function ensureColumn'))} return migrateFinancialSchema; })();`);

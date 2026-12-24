@@ -167,9 +167,12 @@ try {
   let offboardingMail;
   try { offboardingMail = await syncOffboardingMailbox(database); } catch (error) { offboardingMail = { error: error.message }; console.error('Offboarding mailbox:', error.message); process.exitCode = 1; }
   const offboardingAlerts = generateOffboardingAlerts(database);
+  const generated = generateWarrantyAlerts();
+  const emailSent = await deliverOutbox();
+  const teamsSent = await deliverTeamsOutbox();
   const scheduledInventory = await deliverScheduledInventoryReports(database).catch(() => {
     console.error('Unable to process scheduled inventory reports.');
     return { error: true };
   });
-  console.log(JSON.stringify({ onboardingMail, offboardingMail, offboardingAlerts, scheduledInventory, generated: generateWarrantyAlerts(), emailSent: await deliverOutbox(), teamsSent: await deliverTeamsOutbox(), at: new Date().toISOString() }));
+  console.log(JSON.stringify({ onboardingMail, offboardingMail, offboardingAlerts, generated, emailSent, teamsSent, scheduledInventory, at: new Date().toISOString() }));
 } finally { database.close(); }

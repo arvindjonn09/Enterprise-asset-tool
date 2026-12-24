@@ -96,12 +96,11 @@ try {
     const page=await context.newPage();
     db.prepare("update users set role='lead' where id=?").run(userId);
     await page.goto(origin+'/admin');
-    await page.getByRole('button',{name:'Organisation lists',exact:true}).waitFor();
-    await page.getByRole('button',{name:/^Locations/}).click();
+    await page.locator('.ac-modules a[href*=locations]').click();
     // Each location row shows the name and its address state as separate elements.
     await page.locator('summary').filter({hasText:'Canberra'}).filter({hasText:'Address saved'}).waitFor();
     await page.locator('summary').filter({hasText:'Sydney'}).filter({hasText:'Draft address'}).waitFor();
-    assert.equal(await page.getByRole('button',{name:'Microsoft integration',exact:true}).count(),0);
+    assert.equal(await page.locator('a[href*=integrations]').count(),0);
     const addLocation = page.locator('form.reference-form');
     await addLocation.locator('[name=name]').fill('Melbourne');
     // Region and country are required; a full address lets the form fill them, as a person would.

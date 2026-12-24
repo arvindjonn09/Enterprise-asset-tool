@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
-import { overviewSnapshot, geographyFor } from '../src/components/dashboard/executive-overview.ts';
+import { laptopDemand, laptopGaps, equipmentReadiness, overviewSnapshot, geographyFor } from '../src/components/dashboard/executive-overview.ts';
 import { migrateLocationHierarchy } from '../src/core/database/migrations/location-hierarchy.ts';
 
 const db=new Database(':memory:');
@@ -26,3 +26,23 @@ assert.equal(overviewSnapshot(data,{...scope,country:'Unclassified'},'2026-10-07
 assert.equal(geographyFor('CHENNAI',data.referenceData.locationHierarchy).country,'India');
 const empty=overviewSnapshot(data,{...scope,site:'Missing'},'2026-10-07');assert.equal(empty.total,0);assert.equal(empty.deployed,null);assert.equal(empty.overdue,0);
 db.close();console.log('PASS: additive hierarchy migration, tenant isolation, geographic scopes, reconciled site totals, deployment denominator, overdue/returned allocations, warranty horizon and empty states.');
+
+const stock = ["Dock","Mouse","Keyboard","Monitor","Laptop","Notebook"].map(assetType=>({assetType,status:"Available"}));
+assert.equal(equipmentReadiness(stock.slice(0,5),2)[0].n,1);
+assert.equal(equipmentReadiness(stock,2)[0].n,2);
+const dated = ["2026-10-06","2026-10-07","2027-01-05","2027-01-06","2026-10-08"];
+const fleet = dated.map((date,i)=>asset(String(i),"Chennai",i===4?"Retired":"Available",date));
+assert.equal(overviewSnapshot({...data,assets:fleet},scope,"2026-10-07").expiring,2);
+console.log("PASS: laptop supply outside top four and inclusive active warranty window.");
+
+const gaps=laptopGaps(data.assets,["Chennai"," chennai ","Sydney",""].map(location=>({location})),data.referenceData.locationHierarchy);
+assert.equal(gaps.total,2);
+assert.equal(gaps.unknown,1);
+assert.equal(gaps.sites.length,2);
+
+const demand=laptopDemand({
+  assets:[asset('l','London','Assigned'),{...asset('m','Chennai','Assigned'),assetType:'Monitor'}],
+  allocations:[{employeeId:'one',assetId:'l',returnedAt:''},{employeeId:'two',assetId:'m',returnedAt:''},{employeeId:'three',assetId:'l',returnedAt:'2026-10-01'}]
+},['one','two','three','four'].map(employeeId=>({employeeId,joiningDate:employeeId==='four'?'2026-02-30':'2026-10-31'})),'2026-10-31');
+assert.deepEqual(demand.map(row=>row.employeeId),['two','three']);
+console.log('PASS: site shortfalls, monitor-only starters, laptop assignments across sites, returned equipment and invalid dates.');

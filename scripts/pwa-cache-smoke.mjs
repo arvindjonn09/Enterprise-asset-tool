@@ -1,6 +1,20 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
+import sharp from 'sharp';
+import manifest from '../src/app/manifest.ts';
+
+const install = manifest();
+assert.equal(install.display, 'standalone');
+assert.equal(install.prefer_related_applications, false);
+for (const size of [192, 512]) {
+  const icon = install.icons.find(({ sizes }) => sizes === size + 'x' + size);
+  assert.ok(icon, 'The manifest must declare a ' + size + 'px icon');
+  const image = await sharp(await readFile(new URL('../public' + icon.src, import.meta.url))).metadata();
+  assert.equal(image.width, size);
+  assert.equal(image.height, size);
+  assert.equal(image.format, 'png');
+}
 
 // In-memory worker and network only. No browser profile or application server is opened.
 const origin = 'https://assets.example.test';
@@ -9,6 +23,7 @@ const protectedResponse = () => new Response('signed-in data');
 const cachesByName = new Map([
   ['assethalo-v3', new Map([[key('/admin'), protectedResponse()]])],
   ['asset-management-v2', new Map([[key('/api/operations'), protectedResponse()]])],
+  ['asset-management-static-v4', new Map([[key('/manifest.webmanifest'), new Response('old manifest')]])],
   ['unrelated-cache', new Map()],
 ]);
 const handlers = new Map();
@@ -57,7 +72,8 @@ const open = (pathname, mode) => handle('fetch', { request: request(pathname, mo
 await handle('install');
 await handle('activate');
 assert.equal(claimed, true);
-assert.deepEqual([...cachesByName.keys()].sort(), ['asset-management-static-v4', 'unrelated-cache']);
+assert.deepEqual([...cachesByName.keys()].sort(), ['asset-management-static-v5', 'unrelated-cache']);
+assert.equal(open('/manifest.webmanifest'), undefined, 'Let the browser retrieve the current install manifest');
 assert.equal(await (await open('/admin', 'navigate')).text(), 'network response');
 assert.equal(open('/api/operations?offlineScope=fixture'), undefined);
 assert.equal(open('/api/stocktake-photos?stocktakeId=fixture'), undefined);
@@ -73,13 +89,13 @@ assert.equal(await (await open('/_next/static/chunk.js')).text(), 'network respo
 assert.equal(fetches.length, requestsBeforeCacheHit);
 assert.equal(fetches.find(entry => entry.url.endsWith('/chunk.js')).credentials, 'omit');
 assert.equal(fetches.find(entry => entry.url.endsWith('/offline.html')).credentials, 'omit');
-assert.deepEqual([...cachesByName.get('asset-management-static-v4').keys()].sort(), [key('/_next/static/chunk.js'), key('/offline.css'), key('/offline.html')]);
+assert.deepEqual([...cachesByName.get('asset-management-static-v5').keys()].sort(), [key('/_next/static/chunk.js'), key('/offline.css'), key('/offline.html')]);
 
 offline = true;
 assert.equal(await (await open('/admin', 'navigate')).text(), 'generic offline page');
 assert.equal(await (await open('/stocktakes/fixture', 'navigate')).text(), 'generic offline page');
 assert.equal(await (await open('/_next/static/chunk.js')).text(), 'network response');
-cachesByName.get('asset-management-static-v4').delete(key('/offline.html'));
+cachesByName.get('asset-management-static-v5').delete(key('/offline.html'));
 await handle('install');
 assert.equal((await open('/admin', 'navigate')).status, 503);
 console.log('Public-only PWA caching, legacy cleanup and generic offline navigation passed.');

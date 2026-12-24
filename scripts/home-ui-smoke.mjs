@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { access, mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -14,7 +14,7 @@ const port = 49000 + Math.floor(Math.random() * 500);
 const origin = `http://127.0.0.1:${port}`;
 const generatedFiles = await Promise.all(['tsconfig.json', 'next-env.d.ts'].map(async file => [file, await readFile(file, 'utf8')]));
 const server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '-p', String(port), '-H', '127.0.0.1'], {
-  env: { ...process.env, ASSETS_TEST_DIST_DIR: testDistDir, ASSETS_DB_PATH: path.join(work, 'assets.sqlite'), AUTH_SECRET: 'home-test-auth-secret-32-characters', ASSETS_ADMIN_EMAIL: 'home@example.test', ASSETS_ADMIN_PASSWORD: 'Home-Testing-7!', MICROSOFT_REQUIRE_SSO: 'false', SMTP_HOST: '', SMTP_USER: '', SMTP_PASS: '', SMTP_FROM: '' },
+  env: { ...process.env, ASSETS_TEST_DIST_DIR: testDistDir, ASSETS_DB_PATH: path.join(work, 'assets.sqlite'), AUTH_SECRET: 'home-test-auth-secret-32-characters', ASSETS_ADMIN_EMAIL: 'home@example.test', ASSETS_ADMIN_PASSWORD: 'Home-Testing-7!', MICROSOFT_REQUIRE_SSO: 'false', SMTP_HOST: '', SMTP_USER: '', SMTP_PASS: '', SMTP_FROM: '', ASSETS_HTTP_ORIGINS: origin, ONBOARDING_MAIL_ENABLED:'false', OFFBOARDING_MAIL_ENABLED:'false' },
   stdio: ['ignore', 'ignore', 'inherit'],
 });
 
@@ -36,7 +36,7 @@ const activityLog = Array.from({ length: 12 }, (_, i) => ({ id: `l${i}`, occurre
 const offboardingRecoveries = [{ recovered: 0 }, { recovered: 0 }, { recovered: 1 }];
 const onboardings = [
   { id: 'on1', employeeName: 'Amelia Starter', joiningDate: iso(6), laptopType: 'Laptop', location: 'Sydney', status: 'received', missingFields: '[]', assetTag: '' },
-  { id: 'on2', employeeName: 'Late Joiner', joiningDate: iso(-2), laptopType: 'Laptop', location: 'Melbourne', status: 'asset_assigned', missingFields: '["managerEmail"]', assetTag: 'AST-1001' },
+  { id: 'on2', employeeId: allocations.find(row=>row.assetId==='a1').employeeId, employeeName: 'Late Joiner', joiningDate: iso(-2), laptopType: 'Laptop', location: 'Melbourne', status: 'asset_assigned', missingFields: '["managerEmail"]', assetTag: 'AST-1001' },
   { id: 'on3', employeeName: 'Kiwi Starter', joiningDate: iso(10), laptopType: 'Laptop', location: 'Auckland', status: 'received', missingFields: '[]', assetTag: '' },
   { id: 'on4', employeeName: 'Done Already', joiningDate: iso(-30), laptopType: 'Laptop', location: 'Sydney', status: 'completed', missingFields: '[]', assetTag: 'AST-1002' },
   { id: 'on5', employeeName: 'Transferred Already', joiningDate: iso(-2), laptopType: 'Laptop', location: 'Sydney', status: 'transferred', missingFields: '["managerEmail"]', assetTag: '' },
@@ -69,7 +69,7 @@ try {
   const cookie = login.headers.get('set-cookie').split(';')[0];
   browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}) });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  await context.addCookies([{ name: 'asset_session', value: cookie.slice(cookie.indexOf('=') + 1), url: origin }]);
+  await context.addCookies([{ name: cookie.split('=')[0], value: cookie.slice(cookie.indexOf('=') + 1), url: origin }]);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -96,42 +96,38 @@ try {
   const lede = () => page.locator('.eo-lede').textContent();
   const sectionOrder = () => page.locator('.eo-section-head h2').allTextContents();
   await page.goto(origin + '/overview');
-  await page.getByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)$/ }).waitFor();
+  await page.getByRole('heading', { level: 1, name: 'Asset overview' }).waitFor();
   await page.waitForFunction(() => /236 assets across 6 sites/.test(document.querySelector('.eo-lede')?.textContent || ''));
-  for (const name of ['Today', 'People joining & leaving', 'Fleet health', 'Laptop inventory by location']) await page.getByRole('heading', { level: 2, name, exact: true }).waitFor();
+  for (const name of ['Today', 'Inventory & readiness', 'Global distribution', 'Assets and users by location']) await page.getByRole('heading', { level: 2, name, exact: true }).waitFor();
+  for (const summary of ['Recent activity','Equipment readiness, onboarding & offboarding','Fleet health, lifecycle & warranty','Priority records'])
+    await page.locator('summary').filter({hasText:summary}).first().click();
   for (const name of ['Today’s priorities', 'Recent activity', 'Onboarding & offboarding', 'Equipment readiness Suggested', 'Fleet at a glance', 'Lifecycle & warranty']) await page.getByRole('heading', { level: 3, name, exact: true }).waitFor();
   assert.equal(await page.getByRole('heading', { name: 'Across the application' }).count(), 0, 'Module map is not on the overview');
-  const laptopSection = page.locator('.eo-section', { has: page.getByRole('heading', { name: 'Laptop inventory by location' }) });
-  assert.equal(await laptopSection.getByRole('combobox', { name: 'Laptop state or region' }).isDisabled(), true);
-  assert.equal(await laptopSection.getByRole('combobox', { name: 'Laptop place' }).isDisabled(), true);
-  const allLaptopCounts = laptopCounts();
-  await page.waitForFunction(expected => document.querySelector('.eo-laptop-total strong')?.textContent === String(expected), allLaptopCounts.total);
-  assert.equal(await laptopSection.locator('.eo-laptop-stock strong').textContent(), String(allLaptopCounts.stock));
-  assert.equal(await laptopSection.locator('.eo-laptop-assigned strong').textContent(), String(allLaptopCounts.assigned));
-  assert.equal(await laptopSection.locator('.eo-laptop-retired strong').textContent(), String(allLaptopCounts.retired));
-  await laptopSection.getByRole('combobox', { name: 'Laptop country' }).selectOption('Australia');
-  assert.equal(await laptopSection.getByRole('combobox', { name: 'Laptop state or region' }).isDisabled(), false);
-  const australiaCounts = laptopCounts('Australia');
-  await page.waitForFunction(expected => document.querySelector('.eo-laptop-total strong')?.textContent === String(expected), australiaCounts.total);
-  await laptopSection.getByRole('combobox', { name: 'Laptop state or region' }).selectOption('New South Wales');
-  assert.equal(await laptopSection.getByRole('combobox', { name: 'Laptop place' }).isDisabled(), false);
-  await laptopSection.getByRole('combobox', { name: 'Laptop place' }).selectOption('Sydney');
-  const sydneyCounts = laptopCounts('Australia', 'New South Wales', 'Sydney');
-  await page.waitForFunction(expected => document.querySelector('.eo-laptop-total strong')?.textContent === String(expected), sydneyCounts.total);
-  assert.equal(await laptopSection.locator('.eo-laptop-stock strong').textContent(), String(sydneyCounts.stock));
-  assert.equal(await laptopSection.locator('.eo-laptop-assigned strong').textContent(), String(sydneyCounts.assigned));
-  assert.equal(await laptopSection.locator('.eo-laptop-retired strong').textContent(), String(sydneyCounts.retired));
-  await laptopSection.getByRole('button', { name: 'Reset filters' }).click();
-  assert.equal(await laptopSection.getByRole('combobox', { name: 'Laptop state or region' }).isDisabled(), true);
-  assert.equal(await laptopSection.getByRole('combobox', { name: 'Laptop place' }).isDisabled(), true);
-  await page.waitForFunction(expected => document.querySelector('.eo-laptop-total strong')?.textContent === String(expected), allLaptopCounts.total);
-  for (const [label, href] of [['Overdue returns', '/allocations'], ['Pending dispatches', '/dispatch'], ['Warranties expire within 90 days', '/reports']])
-    assert.equal(await page.locator('.eo-priorities a', { hasText: label }).getAttribute('href'), href, `${label} links to ${href}`);
-  await page.locator('.eo-list a[href="/dispatch"]').first().waitFor();
-  assert.ok(await page.locator('.eo-list a[href="/reports"]').count() > 0, 'Every queue appears in the priority list, not only overdue returns');
+  const location = page.getByRole('group',{name:'Location report filters'});
+  const select=(name,value)=>location.getByRole('combobox',{name,exact:true}).selectOption(value);
+  const checkCounts=async expected=>{
+    for(const [key,value] of Object.entries(expected))
+      assert.equal(await page.locator('.eo-location-'+key+' strong').textContent(),String(value),key);
+  };
+  await select('Asset type','Laptop');
+  await checkCounts(laptopCounts());
+  await select('Country','Australia');
+  await select('State','New South Wales');
+  await select('Place','Sydney');
+  await checkCounts(laptopCounts('Australia','New South Wales','Sydney'));
+  await select('Country','New Zealand');
+  assert.equal(await location.getByRole('combobox',{name:'Place',exact:true}).inputValue(),'');
+  await location.getByRole('button',{name:'Reset filters'}).click();
+  assert.equal(await page.locator('.eo-location-total strong').textContent(),String(assets.length));
+  for(const [label,path,focus] of [['Overdue returns','/allocations','overdue'],['Pending dispatches','/dispatch','pending'],['Warranties expire within 90 days','/assets','warranty']]){
+    const url=new URL(await page.locator('.eo-priorities a',{hasText:label}).getAttribute('href'),origin);
+    assert.equal(url.pathname,path);
+    assert.equal(url.searchParams.get('focus'),focus);
+    await page.locator('.eo-list a[href*="focus='+focus+'"]').first().waitFor();
+  }
 
   // Onboarding and offboarding follow the geography; completed records stay out.
-  const people = page.locator('.eo-section', { has: page.getByRole('heading', { name: 'People joining & leaving' }) });
+  const people = page.locator('.eo-section', { has: page.getByRole('heading', { name: 'Inventory & readiness' }) });
   await people.getByRole('button', { name: 'Onboarding · 3' }).waitFor();
   assert.equal(await people.getByText('Done Already').count(), 0, 'Completed onboarding is hidden');
   assert.equal(await people.getByText(/Transferred Already|Transferred Future/).count(), 0, 'Transferred onboarding is hidden');
@@ -142,9 +138,9 @@ try {
   await people.getByText('Missing details: Manager email').waitFor();
   assert.equal(await people.getByText('Transferred Already').count(), 0, 'Transferred onboarding has no overdue or missing-details alerts');
   assert.match(await people.locator('.eo-minis').first().textContent(), /2Assets to recover/, 'Unreturned leaver assets are counted');
-  assert.match(await people.locator('.eo-ready').textContent(), /2 needed/, 'Upcoming joiners without assets show as needed laptops');
+  assert.match(await people.locator('.eo-ready').textContent(), /2 needed/, 'Upcoming joiners without laptops show as needed laptops');
 
-  await page.getByRole('combobox', { name: 'Country', exact: true }).selectOption('New Zealand');
+  await page.locator('.eo-header').getByRole('combobox', { name: 'Country', exact: true }).selectOption('New Zealand');
   await page.waitForFunction(() => /across 1 site\b/.test(document.querySelector('.eo-lede')?.textContent || ''));
   await people.getByRole('button', { name: /^Onboarding · 1/ }).click();
   await people.getByText('Kiwi Starter').waitFor();
@@ -153,27 +149,27 @@ try {
   await page.getByRole('button', { name: 'Reset' }).click();
   await page.waitForFunction(() => /236 assets/.test(document.querySelector('.eo-lede')?.textContent || ''));
   assert.equal(await page.getByRole('button', { name: 'Reset' }).count(), 0, 'Reset hides once scope is cleared');
-  assert.match(await lede(), /Showing APAC/);
+  assert.match(await lede(), /Showing All regions/);
 
   // Sections reorder, hide and come back, and the layout survives a reload.
-  await page.getByRole('button', { name: 'Move Fleet health up' }).click();
-  assert.deepEqual(await sectionOrder(), ['Today', 'Fleet health', 'People joining & leaving', 'Laptop inventory by location']);
+  await page.getByRole('button', { name: 'Move Global distribution up' }).click();
+  assert.deepEqual(await sectionOrder(), ['Today', 'Global distribution', 'Inventory & readiness', 'Assets and users by location']);
   await page.getByRole('button', { name: 'Hide Today' }).click();
   await page.reload();
-  await page.getByRole('heading', { level: 2, name: 'Fleet health' }).waitFor();
-  assert.deepEqual(await sectionOrder(), ['Fleet health', 'People joining & leaving', 'Laptop inventory by location'], 'Layout persists after reload');
+  await page.getByRole('heading', { level: 2, name: 'Global distribution' }).waitFor();
+  assert.deepEqual(await sectionOrder(), ['Global distribution', 'Inventory & readiness', 'Assets and users by location'], 'Layout persists after reload');
   await page.getByRole('button', { name: 'Customise layout' }).click();
   await page.getByRole('button', { name: 'Show Today' }).click();
   await page.getByRole('button', { name: 'Reset layout' }).click();
-  assert.deepEqual(await sectionOrder(), ['Today', 'People joining & leaving', 'Fleet health', 'Laptop inventory by location']);
+  assert.deepEqual(await sectionOrder(), ['Today', 'Inventory & readiness', 'Global distribution', 'Assets and users by location']);
   await page.getByRole('button', { name: 'Done' }).click();
   // Headless browsers do not emit native HTML5 drag events from mouse moves, so dispatch them with one shared DataTransfer.
   const transfer = await page.evaluateHandle(() => new DataTransfer());
   const todaySection = page.locator('.eo-section', { has: page.getByRole('heading', { name: 'Today', exact: true }) });
-  await page.locator('.eo-section', { has: page.getByRole('heading', { name: 'Fleet health' }) }).locator('.eo-grip').dispatchEvent('dragstart', { dataTransfer: transfer });
+  await page.locator('.eo-section', { has: page.getByRole('heading', { name: 'Global distribution' }) }).locator('.eo-grip').dispatchEvent('dragstart', { dataTransfer: transfer });
   await todaySection.dispatchEvent('dragover', { dataTransfer: transfer });
   await todaySection.dispatchEvent('drop', { dataTransfer: transfer });
-  assert.deepEqual(await sectionOrder(), ['Fleet health', 'Today', 'People joining & leaving', 'Laptop inventory by location'], 'Sections can be dragged into a new order');
+  assert.deepEqual(await sectionOrder(), ['Global distribution', 'Today', 'Inventory & readiness', 'Assets and users by location'], 'Sections can be dragged into a new order');
   await page.getByRole('button', { name: 'Customise layout' }).click();
   await page.getByRole('button', { name: 'Reset layout' }).click();
   await page.getByRole('button', { name: 'Done' }).click();
@@ -197,6 +193,7 @@ try {
 
   await page.locator('.eo-confidence > summary').click();
   await page.getByRole('heading', { name: 'Know what needs action now' }).waitFor();
+  await page.locator('summary').filter({hasText:'Fleet health, lifecycle'}).click();
   await page.locator('.eo-minis').getByRole('link', { name: /Ready to allocate$/ }).click();
   await page.waitForURL('**/assets');
   await page.getByRole('heading', { name: 'Asset register', exact: true }).waitFor();
@@ -208,30 +205,33 @@ try {
   assert.equal(await page.locator('.eo-money-block').count(), 0, 'Purchase value is hidden without financial access');
 
   const reduced = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
-  await reduced.addCookies([{ name: 'asset_session', value: cookie.slice(cookie.indexOf('=') + 1), url: origin }]);
+  await reduced.addCookies([{ name: cookie.split('=')[0], value: cookie.slice(cookie.indexOf('=') + 1), url: origin }]);
   await mockApis(reduced);
   const still = await reduced.newPage();
   still.on('pageerror', error => errors.push(error.message));
   await still.goto(origin + '/overview');
+  await still.locator('summary').filter({hasText:'Equipment readiness'}).click();
   await still.getByRole('heading', { name: 'Equipment readiness' }).waitFor();
-  assert.ok(await still.evaluate(() => { const bars = [...document.querySelectorAll('.eo-ready-track i')]; return bars.length > 0 && bars.every(bar => !bar.style.clipPath.includes('100%')); }), 'Reduced motion shows readiness bars without a sweep');
+  assert.ok(await still.evaluate(() => { const bars = [...document.querySelectorAll('.eo-supply rect')]; return bars.length > 0 && bars.every(bar => !bar.style.clipPath.includes('100%')); }), 'Reduced motion shows readiness bars without a sweep');
   await reduced.close();
 
   const legacy = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  await legacy.addCookies([{ name: 'asset_session', value: cookie.slice(cookie.indexOf('=') + 1), url: origin }]);
-  await legacy.addInitScript(() => localStorage.setItem('home-layout', JSON.stringify({ order: ['fleet', 'today', 'people'], hidden: ['people'] })));
+  await legacy.addCookies([{ name: cookie.split('=')[0], value: cookie.slice(cookie.indexOf('=') + 1), url: origin }]);
+  await legacy.addInitScript(() => localStorage.setItem('igt-home-layout', JSON.stringify({ order: ['fleet', 'today', 'people'], hidden: ['people'] })));
   await mockApis(legacy);
   const legacyPage = await legacy.newPage();
   await legacyPage.goto(origin + '/overview');
   await legacyPage.waitForFunction(() => document.querySelectorAll('.eo-section').length === 3);
-  assert.deepEqual(await legacyPage.locator('.eo-section-head h2').allTextContents(), ['Fleet health', 'Today', 'Laptop inventory by location'], 'Older three-section layouts keep their order and visibility while adding the laptop section');
+  assert.deepEqual(await legacyPage.locator('.eo-section-head h2').allTextContents(), ['Global distribution', 'Today', 'Assets and users by location'], 'Older three-section layouts keep their order and visibility while adding the laptop section');
   await legacy.close();
 
   assert.deepEqual(errors, [], 'No client errors on the overview');
   console.log(`PASS: home sections, laptop counts and cascading location filters, priorities, onboarding/offboarding, readiness, layout reorder/hide/persist, scope filters, dialogs, permissions, themes, reduced motion and responsive layout. Screenshots: ${evidenceDir}`);
 } finally {
   await browser?.close();
-  server.kill('SIGTERM');
+  if (process.platform === 'win32' && server.exitCode === null) {
+    try { execFileSync('taskkill.exe', ['/PID',String(server.pid),'/T','/F'], {stdio:'ignore'}); } catch {}
+  } else server.kill('SIGTERM');
   await new Promise(resolve => server.exitCode !== null ? resolve() : server.once('exit', resolve));
   for (const [file, contents] of generatedFiles) await writeFile(file, contents);
   // Windows can keep the temp database locked briefly after the server exits; never mask the real test result.

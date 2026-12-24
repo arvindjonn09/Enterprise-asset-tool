@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createUser, deleteUser, resetTemporaryPassword, listUsers, resendVerification, sendPasswordReset, setUserRole, setUserStatus, updateUser, type UserRole } from '@/lib/auth/auth-store';
+import { administrationHistory, createUser, deleteUser, resetTemporaryPassword, listUsers, resendVerification, sendPasswordReset, setUserRole, setUserStatus, updateUser, type UserRole } from '@/lib/auth/auth-store';
 import { requirePermission } from '@/lib/auth/permissions';
 import { errorResponse } from '@/lib/http/http-errors';
 import { readJsonObject } from '@/lib/http/request-body';
@@ -9,7 +9,7 @@ export async function GET(request: Request) {
   try {
     const permission = requirePermission(request, 'manage_company_users');
     if (!permission.ok) return NextResponse.json({ error: permission.error }, { status: permission.status });
-    return NextResponse.json({ users: listUsers(permission.user), currentUserId: permission.user.id, emailInvitationsAvailable: invitationEmailConfigured() }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ users: listUsers(permission.user), history: new URL(request.url).searchParams.has("history") ? administrationHistory(permission.user) : undefined, currentUserId: permission.user.id, emailInvitationsAvailable: invitationEmailConfigured() }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return errorResponse(request, error, 'Unable to load users.', 403);
   }

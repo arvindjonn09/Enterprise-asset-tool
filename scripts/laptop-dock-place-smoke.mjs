@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -10,6 +10,17 @@ import { strFromU8, unzipSync } from 'fflate';
 import writeXlsxFile from 'write-excel-file/node';
 import { chromium } from 'playwright';
 import { assetImportColumns, columnsForAssetType, employeeImportColumns, importAssetTypes } from '../src/lib/assets/import-templates.ts';
+import { canMoveDecommissionedToRetired } from '../src/lib/assets/asset-status.ts';
+
+assert.equal(canMoveDecommissionedToRetired('Decommissioned', new Date('2026-12-30T12:59:59.999Z')), true);
+assert.equal(canMoveDecommissionedToRetired('Decommissioned', new Date('2026-12-30T13:00:00Z')), false);
+assert.equal(canMoveDecommissionedToRetired('Disposed', new Date('2026-12-30T12:59:59.999Z')), false);
+for (const type of ['Desktop', 'Dock', 'Keyboard', 'Laptop', 'Monitor']) {
+  const [headers] = await readSheet(`public/templates/${type.toLowerCase()}-import-template.xlsx`);
+  for (const header of ['Processor', 'RAM', 'Storage', 'Storage Disks', 'Storage Known'])
+    assert.equal(headers.includes(header), ['Desktop', 'Laptop'].includes(type), `${type}: ${header}`);
+  assert.equal(headers.includes('Adapter Serial Number'), ['Dock', 'Laptop'].includes(type), type);
+}
 
 // Every business record below exists only in this newly created disposable database.
 const work = await mkdtemp(path.join(tmpdir(), 'laptop-dock-place-'));
@@ -130,6 +141,16 @@ try {
     assert.equal(rejected.body.result.imported, 0);
     assert.match(rejected.body.result.results[0].message, new RegExp(label));
   }
+  for (const [assetType, brand, model, field] of [
+    ['Keyboard', 'QA brand', 'QA alternative model', 'Model Number'],
+    ['Mouse', '', '', 'Brand'],
+    ['Monitor', 'QA brand', 'QA alternative model', 'Model Number'],
+  ]) {
+    const rejected = await post({ action: 'bulkImport', kind: 'assets', assetType,
+      rows: [{ ...base, assetType, brand, model, serialNumber: 'QA-REJECTED', storageDisks: '[]' }] });
+    assert.equal(rejected.body.result.imported, 0);
+    assert.match(rejected.body.result.results[0].message, new RegExp(field));
+  }
   assert.equal((await list()).length, 0);
   const recipients = [{ employeeName: 'QA Recipient', email: 'receiver@example.test' }, { employeeName: 'QA Second Recipient', email: 'other@example.test' }];
   const staff = await post({action: 'bulkImport', kind: 'employees', dryRun: false,
@@ -204,30 +225,40 @@ try {
   assert.equal((await importRows([current])).skipped, 1);
   assert.equal(activeCount(), 2);
   const updateRows = async (rows, dryRun = true) => (await post({ action: 'bulkImport', kind: 'assets', assetType: 'Dock', mode: 'update', rows, dryRun })).body.result;
-  const changed = { ...current, ssd: '512 GB SSD', processor: '', description: 'Updated inventory details', status: 'Instock', location: 'Ignored during update', assetOwner: 'Ignored during update' };
+  const destination = 'QA Destination';
+  const newLocation = await post({ action: 'saveReference', type: 'location', name: destination, isDraft: true });
+  assert.equal(newLocation.status, 201, JSON.stringify(newLocation.body));
+  const changed = { ...current, ssd: '512 GB SSD', processor: '', description: 'Updated inventory details', status: 'Instock', location: '  qa destination  ', assetOwner: 'Ignored during update' };
   const beforeUpdate = (await list()).find(asset => asset.serialNumber === current.serialNumber.toUpperCase());
   const activeAssignee = () => database.prepare('select employee_id from asset_allocations where asset_id=? and returned_at is null').pluck().get(beforeUpdate.id);
   const beforeAssignee = activeAssignee();
   const updatePreview = await updateRows([changed]);
   assert.equal(updatePreview.update, 1, JSON.stringify(updatePreview));
   assert.ok(updatePreview.results[0].changes.some(change => change.field === 'Storage' && change.after === '512 GB SSD'));
+  assert.deepEqual(updatePreview.results[0].changes.find(change => change.field === 'Location'), { field: 'Location', before: beforeUpdate.location, after: destination });
+  assert.equal((await list()).find(asset => asset.id === beforeUpdate.id).location, beforeUpdate.location);
+  assert.match((await updateRows([{ ...changed, location: 'Unregistered location' }])).results[0].message, /Location registered in Administration/);
   assert.equal((await list()).find(asset => asset.id === beforeUpdate.id).ssd, beforeUpdate.ssd);
   assert.match((await updateRows([{...changed, employeeEmail: recipients[1].email}])).results[0].message, /does not match the current assignment to QA Recipient/);
   assert.match((await updateRows([{...changed, serialNumber: 'NO-SUCH-ASSET'}])).results[0].message, /not found in Assets/);
   assert.match((await updateRows([changed], false)).results[0].message, /changed after preview/);
-  assert.match((await updateRows([changed, { barcode: 'QA-DOCK-ALTERNATE', description: 'Duplicate via barcode' }])).results[1].message, /one update row per device/);
+  assert.match((await updateRows([{ ...changed, __row: 12 }, { barcode: 'QA-DOCK-ALTERNATE', description: 'Duplicate via barcode' }])).results[1].message, /one update row per device.*row 12/);
+  assert.match((await updateRows([{ ...changed, __row: 12 }, changed])).results[1].message, /one update row per device.*row 12/);
   const confirmed = { ...changed, __assetRevision: updatePreview.results[0].assetRevision };
   assert.match((await updateRows([{ ...confirmed, ssd: '1 TB SSD' }], false)).results[0].message, /changed after preview/);
   const blocked = await updateRows([confirmed, { ...newDevice, employeeEmail: recipients[1].email }], false);
   assert.equal(blocked.imported, 0);
   assert.equal((await list()).find(asset => asset.id === beforeUpdate.id).ssd, beforeUpdate.ssd, 'Any row error rolls back detail updates');
+  assert.equal((await list()).find(asset => asset.id === beforeUpdate.id).location, beforeUpdate.location, 'Any row error rolls back a move');
   assert.equal((await updateRows([confirmed], false)).imported, 1);
   const afterUpdate = (await list()).find(asset => asset.id === beforeUpdate.id);
   assert.equal(afterUpdate.ssd, '512 GB SSD');
-  for (const field of ['processor', 'status', 'location', 'assetOwner', 'serialNumber', 'barcode', 'storageKnown']) assert.equal(afterUpdate[field], beforeUpdate[field], field);
+  assert.equal(afterUpdate.location, destination);
+  for (const field of ['processor', 'status', 'assetOwner', 'serialNumber', 'barcode', 'storageKnown']) assert.equal(afterUpdate[field], beforeUpdate[field], field);
   assert.equal(activeAssignee(), beforeAssignee);
   const audit = database.prepare("select new_values from asset_audit_logs where entity_id=? and reason='Bulk spreadsheet update'").pluck().get(beforeUpdate.id);
   assert.equal(JSON.parse(audit).ssd, '512 GB SSD');
+  assert.equal(JSON.parse(audit).location, destination);
   assert.equal(activeCount(), 2);
   assert.equal((await updateRows([changed])).skipped, 1);
   const staleUpdate = { ...changed, description: 'Stale update' };
@@ -306,6 +337,13 @@ try {
   assert.ok(decommission.status >= 200 && decommission.status < 300, JSON.stringify(decommission.body));
   assert.equal(assetBySerial(retireRow.serialNumber).status, 'Decommissioned');
   assert.equal(decommissionCount(), 1);
+  const reverseInWindow = canMoveDecommissionedToRetired('Decommissioned');
+  const reversePreview = await updateRows([retireRow]);
+  if (reverseInWindow) {
+    assert.deepEqual(reversePreview.results[0].changes, [{ field: 'Status', before: 'Decommissioned', after: 'Retired' }]);
+  } else {
+    assert.match(reversePreview.results[0].message, /30 December 2026/);
+  }
   const mixed = await readSheet(Buffer.from(await (await get('/api/assets?format=xlsx')).arrayBuffer()));
   const placeColumn = mixed[0].indexOf('Place'); const typeColumn = mixed[0].indexOf('Asset Type');
   assert.ok(placeColumn >= 0);
@@ -320,6 +358,19 @@ try {
   try {
     const context = await browser.newContext(); const separator = cookie.indexOf('='); await context.addCookies([{ name: cookie.slice(0, separator), value: cookie.slice(separator + 1), url: origin }]);
     const page = await context.newPage(); const errors = []; page.on('pageerror', error => errors.push(error.message));
+    const evidence = path.resolve('.agent-evidence/screenshots', path.basename(work)); await mkdir(evidence, { recursive: true });
+    await page.goto(origin + '/assets');
+    await page.getByRole('button', { name: 'Add asset', exact: true }).click();
+    const addDialog = page.getByRole('dialog');
+    for (const type of importAssetTypes) {
+      await addDialog.locator('[name=assetType]').selectOption(type);
+      const showSpecs = ['Desktop', 'Laptop'].includes(type);
+      assert.equal(await addDialog.locator('[name=processor]').count(), Number(showSpecs), type);
+      assert.equal(await addDialog.locator('[name=ram]').count(), Number(showSpecs), type);
+      assert.equal(await addDialog.getByRole('group', { name: 'Storage disks' }).count(), Number(showSpecs), type);
+      assert.equal(await addDialog.locator('[name=adapterSerialNumber]').count(), Number(['Laptop', 'Dock'].includes(type)), type);
+    }
+    await addDialog.getByRole('button', { name: 'Close', exact: true }).click();
     const adapterSerial = page.locator('.asset-summary article', { has: page.getByText('Adapter serial number', { exact: true }) }).locator('strong');
     for (const type of ['Laptop', 'Dock']) {
       await page.goto(origin + '/assets/' + ids[type]); await page.getByRole('button', { name: 'Edit asset', exact: true }).waitFor();
@@ -328,12 +379,20 @@ try {
       await page.getByRole('button', { name: 'Edit asset', exact: true }).click();
       const dialog = page.getByRole('dialog'); await dialog.locator('[name=assetType]').waitFor();
       for (const selected of ['Desktop', 'Laptop', 'Dock', 'Monitor']) { await dialog.locator('[name=assetType]').selectOption(selected); assert.equal(await dialog.locator('[name=place]').count(), ['Laptop', 'Dock'].includes(selected) ? 0 : 1, `${selected} form Place policy`); }
+      for (const selected of ['Keyboard', 'Mouse']) {
+        await dialog.locator('[name=assetType]').selectOption(selected);
+        await dialog.getByText('Model (optional)', { exact: true }).waitFor();
+        assert.equal(await dialog.locator('[name=model]').getAttribute('required'), null);
+      }
+      if (type === 'Laptop') for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]]) {
+        await page.setViewportSize({ width, height });
+        await dialog.screenshot({ path: path.join(evidence, `optional-model-${width}.png`) });
+      }
       await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     }
     await page.goto(origin + '/assets/' + retireId);
     await adapterSerial.waitFor();
     assert.equal(await adapterSerial.textContent(), '000082', 'Decommissioned asset shows the adapter from historical Notes');
-    const evidence = path.resolve('.agent-evidence/screenshots', path.basename(work)); await mkdir(evidence, { recursive: true });
     for (const theme of ['dark', 'light']) for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]]) {
       await page.setViewportSize({ width, height }); await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
       await page.screenshot({ fullPage: true, path: path.join(evidence, `dock-detail-${theme}-${width}.png`) });
@@ -371,6 +430,12 @@ try {
       assert.deepEqual(downloadChoices.slice(0, 2).map(row => row[0]), ['Asset Type', type]);
       assert.deepEqual(downloadChoices.slice(1).map(row => row[2]).filter(Boolean), downloadHeaders);
       assert.ok(downloadChoices.some(row => row[0] === base.brand));
+      const optional = ['Monitor', 'Keyboard', 'Mouse'].includes(type);
+      assert.equal(downloadChoices.find(row => row[2] === 'Model Number')[3], optional ? 'Optional' : 'Yes');
+      const modelColumn = String.fromCharCode(65 + downloadHeaders.indexOf('Model Number'));
+      const templateXml = strFromU8(unzipSync(await readFile(downloadedPath))['xl/worksheets/sheet1.xml']);
+      const modelValidation = templateXml.match(new RegExp(`<dataValidation [^>]+sqref="${modelColumn}2:${modelColumn}1001"[^>]*>`));
+      assert.match(modelValidation?.[0] || '', new RegExp(`allowBlank="${Number(optional)}"`));
     }
     await dialog.getByRole('button', { name: 'Dock', exact: true }).click();
     const before = (await list()).length;
@@ -400,11 +465,11 @@ try {
     await adapterSerial.waitFor();
     assert.equal(await adapterSerial.textContent(), '000074', 'The imported serial keeps its leading zeros');
     await page.goto(origin + '/assets');
-    for (const type of ['Headset', 'Mouse']) {
+    for (const type of ['Headset', 'Keyboard', 'Mouse']) {
       await page.getByRole('button', { name: 'Bulk import', exact: true }).click();
       await dialog.getByRole('button', { name: type, exact: true }).click();
       const accessory = { assetType: type, serialNumber: `QA-${type.toUpperCase()}`, brand: base.brand,
-        model: base.model, assetOwner: base.assetOwner, location: base.location, status: 'Instock', employeeEmail: recipients[0].email };
+        model: type === 'Headset' ? base.model : '', assetOwner: base.assetOwner, location: base.location, status: 'Instock', employeeEmail: recipients[0].email };
       const buffer = await writeXlsxFile([{ sheet: 'Assets', data: [headers, assetImportColumns.map(({ key }) => accessory[key] ?? null)] }]).toBuffer();
       await input.setInputFiles({ name: `${type.toLowerCase()}.xlsx`, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer });
       await dialog.getByText(/Create device and assign it to QA Recipient/).waitFor();
@@ -412,6 +477,7 @@ try {
       await dialog.waitFor({ state: 'hidden' });
       const imported = (await list()).find(asset => asset.serialNumber === accessory.serialNumber);
       assert.equal(imported.assetType, type);
+      assert.equal(imported.model, accessory.model);
       assert.equal(imported.status, 'Assigned');
     }
     await page.getByRole('button', { name: 'Bulk import', exact: true }).click();
@@ -431,7 +497,7 @@ try {
     await dialog.getByLabel('Import mode').selectOption('update');
     await dialog.getByRole('button', { name: 'Dock', exact: true }).click();
     const updateWorkbook = async employeeEmail => {
-      const details = { barcode: '000017', ssd: '256 GB SSD', employeeEmail };
+      const details = { barcode: '000017', ssd: '256 GB SSD', location: destination, employeeEmail };
       const buffer = await writeXlsxFile([{ sheet: 'Assets', data: [headers, assetImportColumns.map(({key}) => details[key] ?? null)] }]).toBuffer();
       return { name: 'dock-update.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer };
     };
@@ -439,6 +505,7 @@ try {
     await dialog.getByText(/does not match the current assignment to QA Second Recipient/).waitFor();
     await input.setInputFiles(await updateWorkbook(recipients[1].email));
     await dialog.getByRole('listitem').filter({ hasText: '256 GB SSD' }).waitFor();
+    await dialog.getByRole('listitem').filter({ hasText: destination }).waitFor();
     for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]]) {
       await page.setViewportSize({ width, height });
       await page.screenshot({ path: path.join(work, `asset-update-preview-${width}.png`) });
@@ -447,10 +514,23 @@ try {
     await dialog.waitFor({ state: 'hidden' });
     const updatedDock = (await list()).find(asset => asset.barcode === '000017');
     assert.equal(updatedDock.ssd, '256 GB SSD');
+    assert.equal(updatedDock.location, destination);
     assert.equal(updatedDock.status, 'Assigned');
     assert.equal(updatedDock.storageKnown, stored.storageKnown);
     const browserFixture = await post({ action: 'saveAsset', ...base, assetType: 'Dock', serialNumber: 'QA-RESERVED-UPLOAD', status: 'Reserved' });
     assert.equal(browserFixture.status, 201, JSON.stringify(browserFixture.body));
+    await page.getByRole('button', { name: 'Bulk import', exact: true }).click();
+    await dialog.getByLabel('Import mode').selectOption('update');
+    await dialog.getByRole('button', { name: 'Dock', exact: true }).click();
+    await input.setInputFiles({ name: 'reserved-update.csv', mimeType: 'text/csv', buffer: Buffer.from(
+      `Manufacturer Serial Number,Location\nQA-RESERVED-UPLOAD,${destination}`
+    ) });
+    await dialog.getByRole('listitem').filter({ hasText: destination }).waitFor();
+    await confirm.click();
+    await dialog.waitFor({ state: 'hidden' });
+    const movedReserved = (await list()).find(asset => asset.serialNumber === 'QA-RESERVED-UPLOAD');
+    assert.equal(movedReserved.location, destination);
+    assert.equal(movedReserved.status, 'Reserved');
     await page.getByRole('button', { name: 'Bulk import', exact: true }).click();
     await dialog.getByLabel('Import mode').selectOption('update');
     await dialog.getByRole('button', { name: 'Dock', exact: true }).click();
@@ -478,6 +558,37 @@ try {
     console.log('PASS: seven workbook downloads, Excel create and update flows, named assignment conflict, legacy CSV preview, and browser screenshots.');
   } finally { await browser.close(); }
   }
+  const history = database.prepare('select * from asset_decommissions where asset_id=?').get(retireId);
+  const beforeCorrection = (await list()).find(asset => asset.id === retireId);
+  const editBody = { action: 'saveAsset', ...base, assetType: 'Dock', serialNumber: retireRow.serialNumber,
+    id: retireId, expectedVersion: beforeCorrection.version, notes: beforeCorrection.notes, status: 'Retired' };
+  if (reverseInWindow) {
+    database.prepare("update users set role='engineer' where id=?").run(userId);
+    assert.match((await post(editBody)).body.error, /permission is required to retire/);
+    database.prepare("update users set role='company_admin' where id=?").run(userId);
+    const corrected = await post(editBody);
+    assert.equal(corrected.status, 200, JSON.stringify(corrected.body));
+    assert.equal(assetBySerial(retireRow.serialNumber).status, 'Retired');
+    assert.match((await post({ action: 'decommission', assetId: retireId, decommissionedAt: new Date().toISOString().slice(0, 10),
+      reason: 'Obsolete / end of life', details: 'Isolated fixture', outcome: 'Recycled' })).body.error, /already has a decommission record/);
+    const created = await post({ action: 'saveAsset', ...base, processor: undefined, ram: undefined, storageKnown: undefined,
+      storageDisks: undefined, assetType: 'Dock', serialNumber: 'QA-BULK-CORRECTION', adapterSerialNumber: '000091' });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const bulkId = created.body.result.id;
+    assert.equal(database.prepare('select notes from assets where id=?').pluck().get(bulkId), 'Adapter serial number: 000091');
+    const declared = await post({ action: 'decommission', assetId: bulkId, decommissionedAt: new Date().toISOString().slice(0, 10),
+      reason: 'Obsolete / end of life', details: 'Isolated fixture', outcome: 'Recycled' });
+    assert.ok(declared.status >= 200 && declared.status < 300, JSON.stringify(declared.body));
+    const bulkRow = { ...retireRow, serialNumber: 'QA-BULK-CORRECTION' };
+    const bulkHistory = database.prepare('select * from asset_decommissions where asset_id=?').get(bulkId);
+    const reviewed = await updateRows([bulkRow]);
+    assert.equal((await updateRows([{ ...bulkRow, __assetRevision: reviewed.results[0].assetRevision }], false)).imported, 1);
+    assert.equal(assetBySerial(bulkRow.serialNumber).status, 'Retired');
+    assert.deepEqual(database.prepare('select * from asset_decommissions where asset_id=?').get(bulkId), bulkHistory);
+  } else {
+    assert.match((await post(editBody)).body.error, /30 December 2026/);
+  }
+  assert.deepEqual(database.prepare('select * from asset_decommissions where asset_id=?').get(retireId), history);
   const user = database.prepare("select id,role from users where email='place@example.test'").get();
   database.prepare("update users set role='financial' where id=?").run(user.id);
   assert.equal((await fetch(origin + '/api/assets', { headers: { cookie } })).status, 403, 'Financial role retains its existing asset-register restriction');

@@ -16,6 +16,22 @@ export const assetTypes = [
   "Other",
 ] as const;
 
+export function assetModelOptional(assetType: string) {
+  return assetSerialRequired(assetType) || assetType === "Keyboard" || assetType === "Mouse";
+}
+
+export function assetSerialRequired(assetType: string) {
+  return assetType.trim().toLowerCase() === "monitor";
+}
+
+export function assetShowsComputerSpecs(assetType: string) {
+  return ["laptop", "desktop"].includes(assetType.trim().toLowerCase());
+}
+
+export function assetUsesAdapterSerial(assetType: string) {
+  return ["laptop", "dock"].includes(assetType.trim().toLowerCase());
+}
+
 export function modelsForBrand(modelsByBrand: Record<string, string[]>, brand: string) {
   const selected = brand.trim().toLowerCase();
   return [...new Set(Object.entries(modelsByBrand)

@@ -23,6 +23,7 @@
 .handover-actions{display:grid;gap:8px;margin-top:12px}
 .handover-actions summary,.handover-history summary{cursor:pointer;font-weight:600}
 .handover-actions form{margin-top:8px}
+.handover-staff-review{justify-self:start;background:var(--surface);border:1px solid var(--border);border-radius:9px;color:var(--text);padding:8px 12px}
 .handover-history{margin-top:12px}
 .operation-status.handover-received{background:color-mix(in srgb,var(--success) 14%,transparent);color:var(--success)}
 .operation-status.handover-awaiting{background:var(--warning-soft);color:var(--warning)}
@@ -38,3 +39,15 @@
 .handover-radio-field{display:grid;gap:6px}
 .handover-radio-field>span{color:var(--muted);font-size:13px}
 .handover-radio-field .handover-radios{min-height:42px}
+
+.handover-employee-options { background: var(--surface-soft); border: 1px solid var(--border); border-radius: 9px; display: grid; max-height: 220px; overflow: auto; padding: 4px; }
+.handover-employee-options button { border: 0; border-bottom: 1px solid var(--border); background: transparent; color: var(--text); min-height: 44px; overflow-wrap: anywhere; padding: 8px; text-align: left; }
+.handover-employee-options button:last-child { border-bottom: 0; }
+.handover-employee-options button:focus-visible, .handover-employee-options button:hover { background: var(--surface); }
+.handover-employee p { overflow-wrap: anywhere; }
+@media (max-width: 599px) {
+  .operations-form.handover-form input:not([type=checkbox]):not([type=radio]), .handover-form select, .handover-form textarea { font-size: 16px; min-height: 44px; min-width: 0; }
+  .handover-form .handover-check, .handover-form .primary, .handover-actions summary, .handover-actions button { min-height: 44px; }
+  .handover-actions summary { align-content: center; }
+  .handover-form .compact-list > li { align-items: start; flex-wrap: wrap; }
+}

@@ -27,14 +27,14 @@ export function overviewRegions(regions: readonly string[]) {
 export function overviewAssetTypes(data:Pick<OverviewData,"assets">) {
   return [...new Map(data.assets.filter(asset=>asset.assetType.trim()).map(asset=>[asset.assetType.trim().toLowerCase(),asset.assetType.trim()])).values()].sort((a,b)=>a.localeCompare(b));
 }
-export function geographyFor(location:string, hierarchy:Geography[]):Geography {
-  return hierarchy.find(row=>same(row.location,location)) || {location:location || 'Location not recorded',region:'APAC',country:'',area:''};
+export function geographyFor(location:string, hierarchy:Geography[], fallbackRegion = 'APAC'):Geography {
+  return hierarchy.find(row=>same(row.location,location)) || {location:location || 'Location not recorded',region:fallbackRegion,country:'',area:''};
 }
 export function employeeGeography(employee:OverviewData["employees"][number], hierarchy:Geography[]):Geography {
   const location = employee.location?.trim() || "";
   const site = location ? hierarchy.find(row => same(row.location, location)) : undefined;
-  const siteCountry = site?.country.trim() || "";
-  const corporateCountry = employee.corpCountry?.trim() || "";
+  const siteCountry = cleanLabel(site?.country || "");
+  const corporateCountry = cleanLabel(employee.corpCountry || "");
   const country = corporateCountry || siteCountry;
   const countryReference = locationCountry(country);
   const sameSiteCountry = !corporateCountry || same(country, siteCountry) ||
@@ -52,18 +52,62 @@ export function employeeGeography(employee:OverviewData["employees"][number], hi
 export function overviewGeographies(data:OverviewData):Geography[] {
   const hierarchy=data.referenceData?.locationHierarchy || [];
   const rows=[...hierarchy,...data.assets.map(row=>geographyFor(row.location,hierarchy)),...data.employees.filter(row=>row.status==="Active").map(row=>employeeGeography(row,hierarchy))];
-  return [...new Map(rows.map(row=>[JSON.stringify([row.region,row.country,row.area,row.location]),row])).values()]
+  return [...new Map(rows.map(overviewGeography).map(row=>[JSON.stringify([row.region,row.country,row.area,row.location]),row])).values()]
     .sort((a,b)=>a.country.localeCompare(b.country)||a.area.localeCompare(b.area)||a.location.localeCompare(b.location));
 }
+function cleanLabel(value: string) {
+  return value.replace(/[\u200b\u2060\ufeff]/gu, "").trim().replace(/\s+/gu, " ");
+}
+
+export function overviewCountry(value: string) {
+  const country = cleanLabel(value);
+  return locationCountry(country)?.name || country;
+}
+
+export function locationStateName(country: string, value: string, expandCodes = true) {
+  const state = cleanLabel(value);
+  const reference = locationCountry(cleanLabel(country));
+  const spelling = state.normalize("NFD").replace(/\p{M}|\./gu, "").toLowerCase();
+  const code = (expandCodes || reference?.code === "IN") && /^[A-Z]{2,3}$/.test(state) && reference?.areas[state];
+  const name = reference?.areaNames.get(spelling) || code || state;
+  if (!reference && spelling === "telangana") return "Telangana";
+  if (reference?.code === "IN") {
+    if (spelling === "chennai") return "Tamil Nadu";
+    if (spelling === "telangana" || name === reference.areas.TS) return "Telangana";
+  }
+  return name;
+}
+
+export function overviewState(country: string, value: string) {
+  return locationStateName(country, value, false);
+}
+
+export function overviewGeography(row: Geography): Geography {
+  const country = overviewCountry(row.country);
+  return { ...row, country, area: overviewState(country, row.area) };
+}
+
+export function overviewOptions(rows: Geography[], field: "country" | "area") {
+  const options = new Map<string, string>();
+  for (const row of rows) {
+    const label = row[field] || "Unclassified";
+    const key = label.toLowerCase();
+    if (!options.has(key)) options.set(key, label);
+  }
+  return [...options.values()].sort();
+}
+
 export function matchesOverviewScope(geo:Geography,scope:Scope) {
-  return (!scope.region || same(geo.region,scope.region)) && (!scope.country || same(geo.country || "Unclassified",scope.country))
-    && (!scope.area || same(geo.area || "Unclassified",scope.area)) && (!scope.site || same(geo.location,scope.site));
+  return (!scope.region || same(geo.region,scope.region)) && (!scope.country || same(overviewCountry(geo.country) || "Unclassified",overviewCountry(scope.country)))
+    && (!scope.area || same(overviewState(geo.country, geo.area) || "Unclassified",overviewState(geo.country, scope.area))) && (!scope.site || same(geo.location,scope.site));
 }
 export function overviewLocationSummary(data:OverviewData,scope:Scope,type:LocationSummaryType,assetType=""):LocationSummary[] {
   const hierarchy=data.referenceData?.locationHierarchy || [];
   const groups=new Map<string,LocationSummary>();
   const group=(geo:Geography)=>{
-    const country=geo.country || "Unclassified",state=geo.area || "Unclassified",place=geo.location || "Location not recorded";
+    const country = overviewCountry(geo.country) || "Unclassified";
+    const state = overviewState(country, geo.area) || "Unclassified";
+    const place = geo.location || "Location not recorded";
     const key=JSON.stringify([country,state,place]);
     let row=groups.get(key);
     if(!row){row={country,state,place,assets:0,assignedAssets:0,availableAssets:0,retiredAssets:0,users:0,usersWithDevices:0,assignedDevices:0};groups.set(key,row);}

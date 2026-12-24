@@ -17,9 +17,10 @@ export default function manifest(): MetadataRoute.Manifest {
     icons: [
       { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
       { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
-      { src: "/logo.png", type: "image/png" },
     ],
     shortcuts: [
+      { name: "Dispatch", url: "/dispatch" },
+      { name: "Handovers", url: "/handovers" },
       { name: "Stocktakes", short_name: "Stocktakes", url: "/stocktakes" },
       { name: "Assets", short_name: "Assets", url: "/assets" },
     ],

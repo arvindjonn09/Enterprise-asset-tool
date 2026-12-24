@@ -38,8 +38,7 @@ try {
     await context.addCookies([{ name: cookie.slice(0, separator), value: cookie.slice(separator + 1), url: origin }]);
     const page = await context.newPage(); const errors = []; page.on('pageerror', error => errors.push(error.message));
     await page.goto(origin + '/admin');
-    await page.getByRole('button', { name: /Organisation lists/ }).click();
-    await page.getByRole('button', { name: /Locations/, pressed: false }).click();
+    await page.locator('.ac-modules a[href*=locations]').click();
     const form = page.locator('form.location-form').first();
     const address = form.getByRole('textbox', { name: 'Postal / IT desk address' });
     const field = name => form.locator(`[name="${name}"]`);

@@ -8,6 +8,7 @@ import {
   Download,
   LogOut,
   Menu,
+  Smartphone,
   UserRound,
   X,
 } from "lucide-react";
@@ -102,6 +103,7 @@ export function AppMobileNav({ isAdmin = false, canViewFinancials = false, finan
             </header>
             <div id="mobile-navigation-drawer">
               <Link href="/profile" onClick={() => setOpen(false)}><UserRound size={19} />My profile</Link>
+              <Link className="web-app-install-link" href="/help-resources#install-web-app" onClick={() => setOpen(false)}><Smartphone size={19} />Add to Home Screen</Link>
               {moreLinks.map(({ href, label, icon: Icon }) => {
                 const active = navMatches(pathname, href);
                 return <Link key={href} className={active ? "active" : ""} aria-current={active ? "page" : undefined} href={href} onClick={() => setOpen(false)}><Icon size={19} />{label}</Link>;

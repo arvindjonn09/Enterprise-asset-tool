@@ -113,6 +113,11 @@ export function HelpResourcesPage({ isAdmin, canViewFinancials, financialOnly }:
     <aside className="sidebar"><ProductBrand /><AppSidebarNav isAdmin={isAdmin} canViewFinancials={canViewFinancials} financialOnly={financialOnly} /><SidebarProfile /></aside>
     <section className="help-main">
       <header className="help-header"><div><span className="eyebrow">Help</span><h1>Help &amp; resources</h1><p>Step-by-step guides, application updates and a place to share feedback.</p></div><button onClick={() => void load()} disabled={loading || uploading}>Refresh</button></header>
+      <section className="help-card web-app-install" id="install-web-app" aria-labelledby="web-app-install-heading">
+        <h2 id="web-app-install-heading">Add to Home Screen</h2>
+        <p><strong>iPhone or iPad.</strong> In Safari, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>. Turn on <strong>Open as Web App</strong> if offered, then tap <strong>Add</strong>.</p>
+        <p><strong>Android phone or tablet.</strong> In Chrome, open the menu and choose <strong>Add to home screen</strong> or <strong>Install and create shortcut</strong>, then tap <strong>Install</strong>.</p>
+      </section>
       <nav className="help-tabs" aria-label="Help sections">{tabs.map(label => <button key={label} aria-current={tab === label ? "page" : undefined} onClick={() => { setTab(label); setQuery(""); setEditing(null); setViewing(null); }}>{label}</button>)}</nav>
       {error && <p className="help-notice help-error" role="alert">{error}</p>}
       {notice && <p className="help-notice" role="status">{notice}</p>}

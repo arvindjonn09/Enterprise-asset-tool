@@ -346,11 +346,11 @@ export function loginWithEntra(input: {
     const firstLogin = recordSuccessfulLogin(userId, company.id, now);
     const token = createSession(userId, company.id, request);
     const welcomeVideoEnabled = isWelcomeVideoEnabled(userId, company.id);
+    audit('assets_entra_login_success', { id: userId, company_id: company.id }, request, {
+      type: 'user', id: userId, metadata: { role: input.role, entraObjectId: input.objectId },
+    });
     return { token, firstLogin, welcomeVideoEnabled };
   })();
-  audit('assets_entra_login_success', { id: userId, company_id: company.id }, request, {
-    type: 'user', id: userId, metadata: { role: input.role, entraObjectId: input.objectId },
-  });
   return { token, firstLogin, welcomeVideoEnabled, redirectTo: input.role === 'financial' ? '/financials' : '/assets' };
 }
 
@@ -560,6 +560,21 @@ export function changePassword(input: { newPassword: string }, actor: NonNullabl
   })();
 
   return { message: 'Password changed.', redirectTo: actor.role === 'financial' ? '/financials' : '/assets', token };
+}
+
+export function administrationHistory(actor: NonNullable<ReturnType<typeof getSessionUser>>) {
+  if (actor.role !== 'company_admin' || !actor.companyId) throw new AuthError('Administrator access required.');
+  return db.prepare(`select logs.id, logs.action, logs.created_at as createdAt,
+    actor.first_name || ' ' || actor.last_name as actorName,
+    target.first_name || ' ' || target.last_name as targetName
+    from audit_logs logs
+    left join users actor on actor.company_id=logs.company_id and actor.id=logs.actor_user_id
+    left join users target on target.company_id=logs.company_id and logs.target_type='user' and target.id=logs.target_id
+    where logs.company_id=? and logs.actor_user_id is not null and logs.action in
+      ('user_created','user_details_changed','user_deleted','user_role_changed','user_active','user_deactivated',
+       'verification_resent','temporary_password_reset','password_reset_sent','organisation_settings_changed',
+       'company_welcome_video_updated','company_welcome_video_cleared')
+    order by logs.created_at desc, logs.id desc limit 100`).all(actor.companyId);
 }
 
 export function listUsers(actor: NonNullable<ReturnType<typeof getSessionUser>>) {

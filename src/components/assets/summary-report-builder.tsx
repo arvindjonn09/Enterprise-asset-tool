@@ -2,6 +2,7 @@
 
 import { useMemo, useState, type DragEvent } from "react";
 import { Download, GripVertical, X } from "lucide-react";
+import { ReportBars } from "../reporting/report-charts";
 import type { Geography } from "@/lib/dashboard/location-summary";
 import type { PeopleReportRow } from "@/lib/reporting/people-report";
 import {
@@ -157,6 +158,12 @@ export function SummaryReportBuilder({ assets, peopleRows, type, locationHierarc
           : <span className="error">You do not have permission to export reports.</span>}
       </div>
 
+      {report.total>0 && (report.rowHeaders.length>0 || report.columnHeaders.length>0) && <div className="rc-plots">
+        {!!report.rowHeaders.length && <ReportBars title={report.rowHeaders.join(" / ")} total={report.total}
+          counts={report.rows.map(row=>[row.labels.join(" / "),row.total])}/>}
+        {!!report.columnHeaders.length && <ReportBars title={options.columns.map(field=>summaryFields[field]).join(" / ")} total={report.total}
+          counts={report.columnHeaders.map((label,i)=>[label,report.columnTotals[i]])}/>}
+      </div>}
       {report.total ? (
         <div className="summary-table">
           <table>

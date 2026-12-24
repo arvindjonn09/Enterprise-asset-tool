@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "rea
 import { ArrowDown, ArrowUp, EyeOff, GripVertical, RotateCcw } from "lucide-react";
 import type { OverviewData, Scope } from "@/lib/dashboard/location-summary";
 import { buildUserPriorities, priorityHref, priorityPeriods, totalPriorities, type PriorityCounts, type PriorityPeriod, type PriorityRecord, type UserPriorities } from "@/lib/dashboard/user-priorities";
+import { CountryOverview } from "./country-overview";
 import { WorkforceOverview } from "./workforce-overview";
 
 const priorityDateFormat = new Intl.DateTimeFormat("en-AU", { dateStyle: "medium", timeZone: "UTC" });
@@ -71,6 +72,13 @@ function PrioritiesPanel({ scope }: { scope: Scope }) {
         <header><div><h3>Onboarding &amp; offboarding</h3><p>Scheduled work by {scope.region ? "country" : "region"}. {current && <>Due through <PriorityDate value={data.dueThrough} />.</>}</p></div>
           <div className="eo-tabs" role="group" aria-label="Priority period">{(Object.keys(priorityPeriods) as PriorityPeriod[]).map(value => <button key={value} type="button" aria-pressed={period === value} onClick={() => setPeriod(value)}>{value.charAt(0).toUpperCase() + value.slice(1)}</button>)}</div>
         </header>
+        {current && <div className="eo-journeys">{data.rows.map(row=>{
+          const counts=totalPriorities(Object.values(row.byRegion));
+          return <article key={row.key}><h4>{row.label}</h4>
+            <Link href={priorityHref(row.key,scope,period,"due","")}><strong>{counts.due.toLocaleString()}</strong>Due in window</Link>
+            <Link href={priorityHref(row.key,scope,period,"overdue","")}><strong>{counts.overdue.toLocaleString()}</strong>Overdue</Link>
+          </article>;
+        })}</div>}
         <div className="eo-location-table-wrap">
           <table className="eo-location-table eo-priority-table" aria-label="Onboarding and offboarding priorities" aria-busy={busy}>
             <thead><tr><th scope="col">Work</th><th scope="col">All{scopeName ? ` ${scopeName}` : " regions"}</th>{data.regions.map(region => <th key={region} scope="col">{region}</th>)}</tr></thead>
@@ -87,7 +95,7 @@ function PrioritiesPanel({ scope }: { scope: Scope }) {
       </div>;
 }
 
-const sectionNames = { priorities: "Top priorities", workforce: "Workforce overview", access: "Accounts & access" } as const;
+const sectionNames = { priorities: "Top priorities", workforce: "Workforce overview", access: "Device coverage & access" } as const;
 type UserSection = keyof typeof sectionNames;
 type UserLayout = { order: UserSection[]; hidden: UserSection[] };
 const defaultLayout: UserLayout = { order: ["priorities", "workforce", "access"], hidden: [] };
@@ -100,7 +108,7 @@ function isLayout(value: unknown): value is UserLayout {
     && Array.isArray(layout.hidden) && layout.hidden.every(isSection) && new Set(layout.hidden).size === layout.hidden.length;
 }
 
-export function UserOverview({ data, scope, customising, onDone }: { data: OverviewData; scope: Scope; customising: boolean; onDone: () => void }) {
+export function UserOverview({ data, scope, customising, onDone, onScope }: { onScope:(next: Scope)=>void; data: OverviewData; scope: Scope; customising: boolean; onDone: () => void }) {
   const [layout, setLayout] = useState<UserLayout>(defaultLayout);
   const [dragging, setDragging] = useState<UserSection | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -123,8 +131,8 @@ export function UserOverview({ data, scope, customising, onDone }: { data: Overv
   const visible = layout.order.filter(id => !layout.hidden.includes(id));
   const panels: Record<UserSection, ReactNode> = {
     priorities: <PrioritiesPanel scope={scope} />,
-    workforce: <WorkforceOverview key={JSON.stringify(scope)} data={data} scope={scope} />,
-    access: <div className="eo-panel"><header><div><h3>Accounts &amp; access</h3><p>M365 users without employee records, leavers still licensed, and employees without M365 accounts.</p></div><nav><Link href="/m365-users">Microsoft 365 users</Link></nav></header><p className="eo-empty">Accounts and access data is not connected yet.</p></div>,
+    workforce: <WorkforceOverview onScope={onScope} data={data} scope={scope} />,
+    access: <><CountryOverview data={data} scope={scope} users onScope={onScope}/><div className="eo-panel"><header><div><h3>Accounts &amp; access</h3><p>M365 users without employee records, leavers still licensed, and employees without M365 accounts.</p></div><nav><Link href="/m365-users">Microsoft 365 users</Link></nav></header><p className="eo-empty">Accounts and access data is not connected yet.</p></div></>,
   };
   return <>
     {customising && <div className="eo-customise" role="region" aria-label="Customise User layout"><p>Drag a User section by its handle, or use the arrows. Your layout is saved in this browser.</p><div>{layout.hidden.map(id => <button key={id} type="button" onClick={() => { saveLayout({ ...layout, hidden: layout.hidden.filter(value => value !== id) }); focusSection(id); }}>Show {sectionNames[id]}</button>)}<button type="button" onClick={() => saveLayout(defaultLayout)}><RotateCcw size={13} />Reset User layout</button><button type="button" onClick={onDone}>Done</button></div></div>}

@@ -98,7 +98,7 @@ try {
       assert.equal(await page.getByLabel(/Disk \d+ capacity/).count(),asset.storageDisks.length+1);
       await page.getByRole('button',{name:'Close',exact:true}).click();
       await page.goto(origin+'/admin');
-      await page.getByRole('button',{name:'Organisation Lists',exact:false}).click();
+      await page.locator('.ac-modules a[href*=lists]').click();
       await page.getByRole('button',{name:'Asset Owners',exact:false}).click();
       await page.getByText('GCA Mangalore',{exact:true}).waitFor();
       await page.screenshot({path:path.join(path.dirname(sourcePath),'asset-owners.png'),fullPage:true});

@@ -1,19 +1,20 @@
 import { createHash } from "node:crypto";
 import type Database from "better-sqlite3";
 import { findEmployeeForAssetImport, isExistingAssetAssignable } from "./asset-import-assignment";
+import { canMoveDecommissionedToRetired, decommissionRetirementDeadline } from "./asset-status";
 import { conditionChoices, parseDisks, storageLabel, validateDisks, type AssetWarning, type StorageDisk } from "./desktop-register";
 
 type StoredDetails = {
   version: number; status: string; owner: string | null; allocationId: string | null;
   assignee: string | null; assigneeEmail: string | null; processor: string | null; ram: string | null;
-  detail: string | null; health: string | null; ssd: string | null;
+  detail: string | null; location: string | null; health: string | null; ssd: string | null;
   storage_disks: string | null; storage_known: number | null; review_warnings: string | null;
 };
 const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
 
 export function planAssetImportUpdate(db: Database.Database, companyId: string, assetId: string, row: Record<string, unknown>, canAllocate: boolean) {
   const current = db.prepare(`select assets.version, assets.status, assets.owner, assets.processor, assets.ram, assets.detail,
-    assets.health, assets.ssd, assets.storage_disks, assets.storage_known, assets.review_warnings,
+    assets.location, assets.health, assets.ssd, assets.storage_disks, assets.storage_known, assets.review_warnings,
     allocations.id as allocationId, employees.full_name as assignee, employees.work_email as assigneeEmail
     from assets left join asset_allocations allocations on allocations.asset_id = assets.id
       and allocations.company_id = assets.company_id and allocations.returned_at is null
@@ -38,13 +39,23 @@ export function planAssetImportUpdate(db: Database.Database, companyId: string, 
   }
 
   const changes: { field: string; before: string; after: string }[] = [];
-  const patch: Partial<Record<"status" | "processor" | "ram" | "detail" | "health" | "ssd" | "storage_disks" | "storage_known" | "review_warnings", string | number>> = {};
+  const patch: Partial<Record<"status" | "processor" | "ram" | "detail" | "location" | "health" | "ssd" | "storage_disks" | "storage_known" | "review_warnings", string | number>> = {};
+  const location = text(row.location);
+  if (location && location.toLowerCase() !== text(current.location).toLowerCase()) {
+    const registered = db.prepare(`select name from company_reference_items
+      where company_id=? and type='location' and name=? collate nocase`).get(companyId, location) as { name: string } | undefined;
+    if (!registered) return { error: "Choose a Location registered in Administration." } as const;
+    patch.location = registered.name;
+    changes.push({ field: "Location", before: current.location || "(blank)", after: registered.name });
+  }
   if (row.status === "Retired") {
-    if (current.allocationId || !["Available", "Retired"].includes(current.status))
+    if (current.allocationId || !["Available", "Retired", "Decommissioned"].includes(current.status))
       return { error: "Only an unassigned Instock device can be retired by bulk import." } as const;
-    if (current.status === "Available") {
+    if (current.status === "Decommissioned" && !canMoveDecommissionedToRetired(current.status))
+      return { error: `Decommissioned assets can move to Retired through ${decommissionRetirementDeadline}.` } as const;
+    if (current.status !== "Retired") {
       patch.status = "Retired";
-      changes.push({ field: "Status", before: "Instock", after: "Retired" });
+      changes.push({ field: "Status", before: current.status === "Available" ? "Instock" : current.status, after: "Retired" });
     }
   }
   for (const [input, column, label] of [["processor", "processor", "Processor"], ["ram", "ram", "RAM"], ["description", "detail", "Description"], ["condition", "health", "Condition"]] as const) {

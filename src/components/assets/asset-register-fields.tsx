@@ -2,6 +2,32 @@
 import { useEffect, useId, useState } from "react";
 import { AlertTriangle, Plus, X } from "lucide-react";
 import { yearsOld, type AssetWarning, type StorageDisk } from "@/lib/assets/desktop-register";
+import { assetStatusDescriptions, canMoveDecommissionedToRetired, decommissionRetirementDeadline } from "@/lib/assets/asset-status";
+
+export function AssetStatusField({ status, canRetire }: { status?: string; canRetire: boolean }) {
+  const [selected, setSelected] = useState(status || "Available");
+  const canReverse = canRetire && canMoveDecommissionedToRetired(status);
+  const locked = status && ["Assigned", "Retired", "Decommissioned", "Disposed"].includes(status);
+  const choices = canReverse ? ["Decommissioned", "Retired"] : ["Available", "Reserved", "In Repair", "Lost", "Stolen"];
+  if (!canReverse && canRetire && (!status || status === "Available")) choices.push("Retired");
+  const helpId = useId();
+  return (
+    <label className="field">
+      <span id={`${helpId}-label`}>Status</span>
+      {locked && !canReverse ? (
+        <input name="status" value={status} readOnly aria-labelledby={`${helpId}-label`} aria-describedby={helpId} />
+      ) : (
+        <select name="status" value={selected} onChange={event => setSelected(event.target.value)} aria-labelledby={`${helpId}-label`} aria-describedby={helpId}>
+          {choices.map(value => <option key={value} value={value}>{value === "Available" ? "Instock" : value}</option>)}
+        </select>
+      )}
+      <small id={helpId}>
+        {assetStatusDescriptions[selected]}
+        {canReverse && ` You can move this device to Retired through ${decommissionRetirementDeadline}.`}
+      </small>
+    </label>
+  );
+}
 
 export function AssetWarnings({ warnings = [] }: { warnings?: AssetWarning[] }) {
   if (!warnings.length) return null;

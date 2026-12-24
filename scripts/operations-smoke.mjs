@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 import sharp from "sharp";
+import { chromium } from "playwright";
 import { compareLifecycleEvents } from "../src/lib/assets/lifecycle-order.mjs";
 import { migrateRepairCurrency, repairCurrencySql } from "../src/core/database/migrations/repair-currency.ts";
 
@@ -128,12 +129,81 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   assert.equal(newPhotoBatch?.photos[0].status, "unregistered");
-  const savedPhoto = await post(cookie, "/api/stocktake-photos", {
-    action: "save", photoId: newUpload.photoId, deviceType: "Monitor", brand: "Example",
-    model: "Example Display", serialNumber: "NEWPHOTO999", condition: "Good", assetOwner: "Example Owner",
-  });
-  assert.equal(savedPhoto.status, 200, await savedPhoto.clone().text());
-  assert.equal((await savedPhoto.json()).created, true);
+  assert.match(newPhotoBatch.photos[0].rawText, /NEWPHOTO999/i);
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 375, height: 812 } });
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+    await context.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    const separator = cookie.indexOf("=");
+    await context.addCookies([{ name: cookie.slice(0, separator), value: cookie.slice(separator + 1), url: origin }]);
+    const page = await context.newPage();
+    await page.goto(`${origin}/stocktakes/${stocktakeId}`);
+    await page.getByLabel("Photo batch").selectOption(newUpload.batchId);
+    const panel = page.getByRole("region", { name: "Photo stocktake" });
+    await panel.getByText("Text from photo", { exact: true }).click();
+    const photoText = panel.getByLabel("Text read from photo");
+    const fullText = await photoText.inputValue();
+    const copy = panel.getByRole("button", { name: "Copy text", exact: true });
+    await copy.click();
+    await panel.getByText("Photo text copied.", { exact: true }).waitFor();
+    assert.equal((await page.evaluate(() => navigator.clipboard.readText())).replaceAll("\r\n", "\n"), fullText);
+    await photoText.evaluate((field) => {
+      const start = field.value.search(/NEWPHOTO999/i);
+      field.focus();
+      field.setSelectionRange(start, start + "NEWPHOTO999".length);
+    });
+    await copy.click();
+    await panel.getByText("Selected text copied.", { exact: true }).waitFor();
+    assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^NEWPHOTO999$/i);
+    const form = panel.locator(".photo-device-form");
+    await form.getByLabel("Device type").selectOption("Monitor");
+    await form.getByLabel("Brand", { exact: true }).fill("Example");
+    await form.getByLabel("Serial number").fill("NEWPHOTO999");
+    const model = form.getByLabel("Model / device name (optional)");
+    await model.fill("Unlisted Display");
+    const update = form.getByRole("button", { name: "Update stock" });
+    const stockSave = response => response.url() === origin + "/api/stocktake-photos" &&
+      response.request().method() === "POST" && response.request().postDataJSON()?.action === "save";
+    const rejected = page.waitForResponse(stockSave);
+    await update.click();
+    assert.equal((await rejected).status(), 400);
+    const error = form.getByRole("alert");
+    await error.waitFor();
+    assert.match(await error.textContent(), /leave the model blank/);
+    assert.equal(await model.inputValue(), "Unlisted Display");
+    await model.fill("");
+    assert.equal(await model.evaluate((field) => field.checkValidity()), true, "Monitor model remains optional");
+    await model.fill("Unlisted Display");
+    await form.getByText("Search registered models", { exact: true }).click();
+    const search = form.getByRole("searchbox", { name: "Search models for Example" });
+    await search.fill("unlisted");
+    await form.getByText("No models match this search.").waitFor();
+    await search.fill("display");
+    const evidence = ".agent-evidence/screenshots/update-stock-feedback";
+    await mkdir(evidence, { recursive: true });
+    for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]]) {
+      await page.setViewportSize({ width, height });
+      await search.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${evidence}/stocktake-model-search-${width}.png` });
+    }
+    await form.getByRole("button", { name: "Example Display", exact: true }).click();
+    assert.equal(await model.inputValue(), "Example Display");
+    const saved = page.waitForResponse(stockSave);
+    await update.click();
+    const savedPhoto = await saved;
+    assert.equal(savedPhoto.status(), 200, await savedPhoto.text());
+    assert.equal((await savedPhoto.json()).created, true);
+    await panel.getByText(/^Device added to stock/).waitFor();
+    await panel.getByText("Added to stock", { exact: true }).waitFor();
+    assert.equal(await panel.getByText(/^Device added to stock/).count(), 1);
+    const reviewedBatch = await (await page.request.get(`${origin}/api/stocktake-photos?stocktakeId=${stocktakeId}`)).json();
+    const savedResult = reviewedBatch.batches.find((batch) => batch.id === newUpload.batchId).photos[0];
+    assert.equal(savedResult.model, "Example Display");
+    assert.equal(savedResult.rawText, newPhotoBatch.photos[0].rawText);
+  } finally {
+    await browser.close();
+  }
 
   const reviewData = await (await fetch(`${origin}/api/operations`, { headers: { cookie } })).json();
   const observations = reviewData.observations.filter((row) => row.stocktakeId === stocktakeId);

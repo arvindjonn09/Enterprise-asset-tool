@@ -31,7 +31,15 @@ export function scheduledInventorySlot(delivery, now, updatedAt) {
   return local.date;
 }
 
-async function sendInventoryReport(db, message) {
+export function inventoryMessage(companyId, to, report, content, slot) {
+  return {
+    companyId, to, subject: 'Asset inventory report',
+    text: `The latest inventory snapshot is attached.\n\nIncluded statuses: ${report.statuses.join(', ')}\n\nAsset Management`,
+    attachment: { filename: `inventory-report-${slot}.xlsx`, content, contentType },
+  };
+}
+
+export async function sendInventoryReport(db, message) {
   const company = db.prepare("select slug from companies where id=? and status='active'").get(message.companyId);
   if (!company) throw new Error('Organisation is not active.');
   if (process.env.WORKFLOW_MAIL_TRANSPORT === 'smtp') {
@@ -43,7 +51,9 @@ async function sendInventoryReport(db, message) {
   await sendMailboxEmail(db, message.companyId, 'onboarding', message);
 }
 
-export async function deliverScheduledInventoryReports(db, { now = new Date(), send = message => sendInventoryReport(db, message) } = {}) {
+export async function deliverScheduledInventoryReports(db, {
+  now = new Date(), send = message => sendInventoryReport(db, message), maxAttempts = 2,
+} = {}) {
   const tally = { sent: 0, failed: 0, skipped: 0 };
   const schema = db.prepare(`select count(*) as tables from sqlite_schema where type='table'
     and name in ('scheduled_inventory_reports','scheduled_inventory_deliveries')`).get();
@@ -88,16 +98,13 @@ export async function deliverScheduledInventoryReports(db, { now = new Date(), s
       // Record the failure against each due recipient so an oversized or invalid workbook does not repeat every cycle.
     }
     for (const to of recipients) {
+      if (tally.sent + tally.failed >= maxAttempts) return tally;
       if (!tryClaim.immediate(companyId, row.revision, slot, to, report)) continue;
       // Do not automatically repeat an attempted send. A network failure can occur after the relay accepts it.
       let status = 'failed';
       try {
         if (!content) throw new Error('Unable to build the inventory attachment.');
-        await send({
-          companyId, to, subject: 'Asset inventory report',
-          text: 'The latest inventory snapshot is attached.\n\nAsset Management',
-          attachment: { filename: `inventory-report-${slot}.xlsx`, content, contentType },
-        });
+        await send(inventoryMessage(companyId, to, report, content, slot));
         status = 'sent';
       } catch { /* Report the delivery outcome without writing recipient or transport details to worker logs. */ }
       finish.run(status, companyId, slot, to);

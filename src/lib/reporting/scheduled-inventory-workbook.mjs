@@ -31,7 +31,7 @@ function inventorySites(db, companyId) {
   const sites = new Map();
   const regionLabels = new Map(standardRegions.map((region) => [key(region), region]));
   const countryLabels = new Map();
-  for (const {location} of [...references, ...assetLocations]) {
+  for (const {location} of [...references, ...hierarchy.values(), ...assetLocations]) {
     const siteKey = key(location);
     if (sites.has(siteKey)) continue;
     const saved = hierarchy.get(siteKey);
@@ -50,15 +50,25 @@ function inventorySites(db, companyId) {
 
 export function inventoryOptions(db, companyId) {
   const assets = db.prepare("select distinct brand,type from assets where company_id=?").all(companyId);
+  const assetModels = db.prepare("select distinct brand,model from assets where company_id=?").all(companyId);
   const catalogue = db.prepare(
-    "select name from company_reference_items where company_id=? and type='brand' order by name",
+    "select type,name,parent_name as brand from company_reference_items where company_id=? and type in ('brand','model') order by name",
   ).all(companyId);
+  const brands = uniqueLabels([
+    ...assets.map(asset => clean(asset.brand) || missingBrand),
+    ...catalogue.filter(entry => entry.type === "brand").map(entry => clean(entry.name)).filter(Boolean),
+  ]);
+  const models = new Map(brands.map(brand => [key(brand), []]));
+  for (const asset of assetModels) {
+    models.get(key(clean(asset.brand) || missingBrand))?.push(clean(asset.model) || missingModel);
+  }
+  for (const entry of catalogue) {
+    if (entry.type === "model" && clean(entry.name)) models.get(key(entry.brand))?.push(clean(entry.name));
+  }
   return {
     geography: inventorySites(db, companyId).map(({location, region, country}) => ({location, region, country})),
-    brands: uniqueLabels([
-      ...assets.map(asset => clean(asset.brand) || missingBrand),
-      ...catalogue.map(brand => clean(brand.name)).filter(Boolean),
-    ]),
+    brands,
+    modelsByBrand: Object.fromEntries(brands.map(brand => [brand, uniqueLabels(models.get(key(brand)) || [])])),
     assetTypes: uniqueLabels(assets.map(asset => clean(asset.type) || missingAssetType)),
   };
 }
@@ -117,6 +127,7 @@ export function buildInventoryWorkbook(db, companyId, report) {
     const countries = keys(report.countries);
     const assetTypes = keys(report.assetTypes);
     const brands = keys(report.brands);
+    const modelFilters = new Map(Object.entries(report.modelFilters ?? {}).map(([brand, models]) => [key(brand), keys(models)]));
     const sites = inventorySites(db, companyId).filter(site =>
       includes(regions, site.region) && includes(countries, site.country));
     const columns = new Set(report.columns);
@@ -137,6 +148,8 @@ export function buildInventoryWorkbook(db, companyId, report) {
       const status = statuses.get(key(asset.status));
       if (!report.statuses.includes(status) && !report.statuses.includes("Instock")) continue;
       const model = clean(asset.model) || missingModel;
+      const allowedModels = modelFilters.get(key(brand));
+      if (allowedModels && !includes(allowedModels, model)) continue;
       const modelKey = JSON.stringify([key(assetType), key(brand), key(model)]);
       if (!models.has(modelKey)) {
         models.set(modelKey, {assetType, description: modelDescription(brand, model), counts: new Map()});

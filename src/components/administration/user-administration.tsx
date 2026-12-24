@@ -3,35 +3,32 @@
 import { ReportingManagerDetails } from "./reporting-manager-details";
 import { OrganisationLocations } from "./organisation-locations";
 import { AssetModels } from "./asset-models";
+import type { AssetModelEntry } from "@/lib/assets/asset-model-name";
+import { useAdminConfirmation } from "./use-admin-confirmation";
 
 import "./user-administration.css";
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { AccessibleDialog } from "@/components/shared/accessible-dialog";
+import { accessState, AccountStats, AdminHistory, AdminOverview, useAdminPage, type AdminEvent } from "./admin-centre";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import {
-  ArrowLeft,
+  Ellipsis,
   Building2,
   Layers3,
-  Monitor,
   Tags,
   Users,
-  ListChecks,
-  ContactRound,
-  Wallet,
   Mail,
   MapPin,
   Pencil,
   Plus,
-  ShieldCheck,
   Trash2,
   KeyRound,
-  Settings,
   Truck,
   UserRound,
   X,
 } from "lucide-react";
-import { AppShell } from "@/components/navigation/app-shell";
 import { IntegrationAdministration } from "@/components/microsoft/integration-administration";
 
 type User = {
@@ -51,7 +48,7 @@ type ReferenceData = {
   departments: string[];
   brands: string[];
   models: string[];
-  modelsByBrand: Record<string, string[]>;
+  modelCatalogue: AssetModelEntry[];
   locations: string[];
   locationDetails: Array<{location:string;address:string;link:string;facilitiesEmail:string;isDraft:number}>;
   vendors: string[];
@@ -79,14 +76,22 @@ type Courier = {
   trackingUrlTemplate: string;
   version: number;
 };
-type AdminSection = "users" | "lists" | "contacts" | "integrations";
+const roleNames: Record<string,string> = {
+  company_admin: "Organisation Admin", lead: "IT Manager", engineer: "Editor",
+  it_team: "IT Team", financial: "Financial", auditor: "Auditor", read_only: "Viewer"
+};
+
+export function UserAdministration(props: { organisationName:string; canManageUsers:boolean }) {
+  const params = useSearchParams();
+  return <AdminContent key={params.toString()} {...props}/>;
+}
 
 const emptyReferenceData: ReferenceData = {
   assetOwners: [],
   departments: [],
   brands: [],
   models: [],
-  modelsByBrand: {},
+  modelCatalogue: [],
   locations: [],
   locationDetails: [],
   vendors: [],
@@ -132,17 +137,14 @@ const referenceGroups: Array<{
   },
 ];
 
-export function UserAdministration({
+function AdminContent({
   organisationName,
   canManageUsers,
-  isAdmin = canManageUsers,
-  canViewFinancials = false,
 }: {
   organisationName: string;
   canManageUsers: boolean;
-  isAdmin?: boolean;
-  canViewFinancials?: boolean;
 }) {
+  const { confirmAction, confirmation } = useAdminConfirmation();
   const [users, setUsers] = useState<User[]>([]);
   const [reportingManagers, setReportingManagers] = useState<
     ReportingManager[]
@@ -150,10 +152,19 @@ export function UserAdministration({
   const [couriers, setCouriers] = useState<Courier[]>([]);
   const [referenceData, setReferenceData] =
     useState<ReferenceData>(emptyReferenceData);
-  const [activeReference, setActiveReference] = useState(canManageUsers ? "department" : "location");
-  const [status, setStatus] = useState("Loading users…");
+  const page = useAdminPage(canManageUsers);
+  const activeSection = page.id;
+  const params = useSearchParams();
+  const [activeReference, setActiveReference] = useState(activeSection==="locations" ? "location" : "department");
+  const [history,setHistory] = useState<AdminEvent[]>([]);
+  const [accountsLoaded,setAccountsLoaded] = useState(false);
+  const [query,setQuery] = useState("");
+  const [roleFilter,setRoleFilter] = useState(params.get("filter")==="admins" ? "company_admin" : "");
+  const [access,setAccess] = useState(["active","inactive","pending"].includes(params.get("filter") || "") ? params.get("filter")! : "");
+  const [actionsId,setActionsId] = useState<string|null>(null);
+  const [status, setStatus] = useState("Loading administration…");
   const [courierStatus, setCourierStatus] = useState("");
-  const [showForm, setShowForm] = useState(false);
+  const [showForm, setShowForm] = useState(canManageUsers && activeSection==="users" && params.get("add")==="1");
   const [creatingUser, setCreatingUser] = useState(false);
   const [emailInvitationsAvailable, setEmailInvitationsAvailable] = useState(false);
   const [invitationDelivery, setInvitationDelivery] = useState("manual");
@@ -163,44 +174,48 @@ export function UserAdministration({
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [resettingUserId, setResettingUserId] = useState<string | null>(null);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
-  // ?section=lists|contacts|integrations deep-links from screens that depend on Administration (e.g. the asset form).
-  const requestedSection = useSearchParams().get("section");
-  const [activeSection, setActiveSection] = useState<AdminSection>(
-    requestedSection === "lists" || requestedSection === "contacts" || requestedSection === "integrations"
-      ? requestedSection
-      : canManageUsers ? "users" : "lists",
+  const filteredUsers = users.filter(user =>
+    (!roleFilter || user.role===roleFilter) &&
+    (!access || accessState(user)===access) &&
+    [user.firstName,user.lastName,user.email].join(" ").toLowerCase().includes(query.trim().toLowerCase())
   );
+  function closePanel() {
+    setEditingUserId(null);
+    setResettingUserId(null);
+    setActionsId(null);
+  }
 
   const load = useCallback(async () => {
-    const [usersResponse, assetsResponse] = await Promise.all([
-      canManageUsers
-        ? fetch("/api/users", { cache: "no-store" })
-        : Promise.resolve(
-            new Response(JSON.stringify({ users: [] }), { status: 200 }),
-          ),
-      fetch("/api/assets", { cache: "no-store" }),
-    ]);
-    const [usersResult, assetsResult] = await Promise.all([
-      usersResponse.json().catch(() => ({})),
-      assetsResponse.json().catch(() => ({})),
-    ]);
-    setUsers(usersResult.users || []);
-    setCurrentUserId(usersResult.currentUserId || null);
-    setEmailInvitationsAvailable(usersResult.emailInvitationsAvailable === true);
-    setReportingManagers(assetsResult.reportingManagers || []);
-    setCouriers(assetsResult.couriers || []);
-    setReferenceData(assetsResult.referenceData || emptyReferenceData);
-    setStatus(
-      !usersResponse.ok || !assetsResponse.ok
-        ? usersResult.error ||
-            assetsResult.error ||
-            "Unable to load administration data."
-        : "",
-    );
-  }, [canManageUsers]);
-
+    const accounts = canManageUsers && ["users","overview","history"].includes(activeSection);
+    const inventory = ["lists","locations","contacts"].includes(activeSection);
+    if (!accounts && !inventory) {
+      setStatus("");
+      return;
+    }
+    const endpoint = accounts
+      ? (activeSection === "users" ? "/api/users" : "/api/users?history=1")
+      : (canManageUsers ? "/api/assets?modelCatalogue=1" : "/api/assets");
+    const response = await fetch(endpoint, { cache: "no-store" });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result || (accounts ? !Array.isArray(result.users) : !result.referenceData)) {
+      setStatus(result?.error || "Unable to load administration data.");
+      return;
+    }
+    if (accounts) {
+      setHistory(result.history || []);
+      setAccountsLoaded(true);
+      setUsers(result.users);
+      setCurrentUserId(result.currentUserId || null);
+      setEmailInvitationsAvailable(result.emailInvitationsAvailable === true);
+    } else {
+      setReportingManagers(result.reportingManagers || []);
+      setCouriers(result.couriers || []);
+      setReferenceData(result.referenceData);
+    }
+    setStatus("");
+  }, [activeSection, canManageUsers]);
   useEffect(() => {
-    const loadTimer = window.setTimeout(() => void load());
+    const loadTimer = window.setTimeout(() => void load().catch(()=>setStatus("Unable to load administration data.")));
     return () => window.clearTimeout(loadTimer);
   }, [load]);
 
@@ -241,27 +256,28 @@ export function UserAdministration({
     }
   }
 
-  async function saveReference(form: HTMLFormElement) {
+  async function saveReference(values: Record<string, FormDataEntryValue>) {
     const response = await fetch("/api/assets", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         action: "saveReference",
-        ...Object.fromEntries(new FormData(form)),
+        ...values,
       }),
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok)
       throw new Error(result.error || "Unable to add reference item.");
-    form.reset();
-    await load();
   }
 
   async function createReference(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const form = event.currentTarget;
     setStatus("Adding reference item…");
     try {
-      await saveReference(event.currentTarget);
+      await saveReference(Object.fromEntries(new FormData(form)));
+      form.reset();
+      await load();
       setStatus("Reference item added. It is now available in Asset Management selectors.");
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Unable to add reference item.");
@@ -278,10 +294,11 @@ export function UserAdministration({
     setStatus("Location details saved.");
   }
 
-  async function removeReference(type: string, name: string) {
+  async function removeReference(type: string, name: string, brand?: string, modelId?: string) {
     if (
-      !window.confirm(
-        `Remove ${name} from this organisation list? Existing records will keep their saved value.`,
+      !await confirmAction(
+        "Remove",
+        `Remove ${name} from ${brand || "this organisation list"}? Existing records will keep their saved value.`,
       )
     )
       return;
@@ -289,7 +306,7 @@ export function UserAdministration({
     const response = await fetch("/api/assets", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "deleteReference", type, name }),
+      body: JSON.stringify({ action: "deleteReference", type, name, brand, modelId }),
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok)
@@ -319,7 +336,7 @@ export function UserAdministration({
   }
 
   async function removeReportingManager(manager: ReportingManager) {
-    if (!window.confirm(`Remove ${manager.fullName} from reporting managers?`))
+    if (!await confirmAction("Remove", `Remove ${manager.fullName} from reporting managers?`))
       return;
     const response = await fetch("/api/assets", {
       method: "POST",
@@ -367,7 +384,7 @@ export function UserAdministration({
   }
 
   async function removeCourier(courier: Courier) {
-    if (!window.confirm(`Remove ${courier.name} from ${courier.location}?`))
+    if (!await confirmAction("Remove", `Remove ${courier.name} from ${courier.location}?`))
       return;
     const response = await fetch("/api/assets", {
       method: "POST",
@@ -385,6 +402,7 @@ export function UserAdministration({
 
   async function toggle(user: User) {
     const next = user.status === "active" ? "deactivated" : "active";
+    if (next === "deactivated" && !await confirmAction("Deactivate user", `End active sessions and disable access for ${user.email}?`)) return;
     const response = await fetch("/api/users", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -418,7 +436,7 @@ export function UserAdministration({
   }
 
   async function removeUser(user: User) {
-    if (!window.confirm(`Permanently delete ${user.firstName} ${user.lastName} (${user.email})? They will lose access immediately. This cannot be undone.`)) return;
+    if (!await confirmAction("Delete user", `Permanently delete ${user.firstName} ${user.lastName} (${user.email})? They will lose access immediately. This cannot be undone.`)) return;
     setBusyUserId(user.id);
     setStatus("Deleting user…");
     try {
@@ -474,7 +492,7 @@ export function UserAdministration({
   }
 
   async function sendReset(user: User) {
-    if (!window.confirm(`Send a password-reset email to ${user.email}?`)) return;
+    if (!await confirmAction("Send password reset", `Send a password-reset email to ${user.email}?`)) return;
     setStatus("Sending password reset…");
     const response = await fetch("/api/users", {
       method: "POST",
@@ -490,7 +508,7 @@ export function UserAdministration({
     const form = event.currentTarget;
     const role = String(new FormData(form).get("role") || "");
     if (role === user.role) return;
-    if (!window.confirm(`Change ${user.firstName} ${user.lastName}'s role?`)) {
+    if (!await confirmAction("Change role", `Change ${user.firstName} ${user.lastName}'s role?`)) {
       form.reset();
       return;
     }
@@ -501,13 +519,13 @@ export function UserAdministration({
       body: JSON.stringify({ action: "setRole", userId: user.id, role, expectedVersion: user.version }),
     });
     const result = await response.json().catch(() => ({}));
-    setStatus(
-      response.ok
-        ? "User role updated. The new permissions apply immediately."
-        : result.error || "Unable to update user role.",
-    );
-    if (response.ok) await load();
-    else form.reset();
+    if (response.ok) {
+      await load();
+      setStatus("User role updated. The new permissions apply immediately.");
+    } else {
+      form.reset();
+      setStatus(result.error || "Unable to update user role.");
+    }
   }
 
   async function saveUser(event: FormEvent<HTMLFormElement>, user: User) {
@@ -548,62 +566,21 @@ export function UserAdministration({
   )!;
 
   return (
-    <AppShell isAdmin={isAdmin} canViewFinancials={canViewFinancials} className="admin-page" workspaceName={organisationName}>
-    <div className="admin-shell">
+    <main className="admin-shell">
+      {confirmation}
       <header>
         <div>
-          <small className="admin-eyebrow">{organisationName} / Administration</small>
-          <h1>
-            <ShieldCheck size={28} />
-            Organisation administration
-          </h1>
-          <p>
-            Manage your people, organisation details and application access.
-          </p>
+          <small className="admin-eyebrow">{organisationName}</small>
+          <h1>{activeSection==="overview" ? "Administration centre" : page.title}</h1>
+          <p>{activeSection==="overview" ? (canManageUsers ? "Manage application access and organisation settings." : "Manage locations, contacts and couriers.") : page.description}</p>
         </div>
-        <div className="admin-actions">
-          {canManageUsers && <Link href="/admin/settings"><Settings size={16} />Organisation settings</Link>}
-          <Link href="/assets">
-            <ArrowLeft size={16} />
-            Assets
-          </Link>
-          {canManageUsers && (
-            <button
-              className="primary"
-              type="button"
-              onClick={() => {
-                setActiveSection("users");
-                setShowForm(true);
-              }}
-            >
-              <Plus size={16} />
-              Add user
-            </button>
-          )}
-        </div>
+        {canManageUsers && <div className="admin-actions">
+          {activeSection==="overview" && <Link className="primary" href="/admin?section=users&add=1"><Plus size={16}/>Add user</Link>}
+          {activeSection==="users" && <button className="primary" onClick={()=>setShowForm(true)}><Plus size={16}/>Add user</button>}
+        </div>}
       </header>
-      <nav className="admin-sections" aria-label="Administration sections">
-        {canManageUsers && (
-          <button className={activeSection === "users" ? "active" : ""} type="button" onClick={() => setActiveSection("users")}>
-            <Users size={17} aria-hidden="true" />Users
-            <span>{users.length}</span>
-          </button>
-        )}
-        <button className={activeSection === "lists" ? "active" : ""} type="button" onClick={() => setActiveSection("lists")}>
-          <ListChecks size={17} aria-hidden="true" />Organisation lists
-        </button>
-        <button className={activeSection === "contacts" ? "active" : ""} type="button" onClick={() => setActiveSection("contacts")}>
-          <ContactRound size={17} aria-hidden="true" />Contacts &amp; couriers
-        </button>
-        {canManageUsers && (
-          <button className={activeSection === "integrations" ? "active" : ""} type="button" onClick={() => setActiveSection("integrations")}>
-            <Monitor size={17} aria-hidden="true" />Microsoft integration
-          </button>
-        )}
-        {canManageUsers && (
-          <Link href="/admin/financials"><Wallet size={17} aria-hidden="true" />Financial setup</Link>
-        )}
-      </nav>
+      {activeSection==="overview" && <AdminOverview admin={canManageUsers} users={accountsLoaded?users:null} events={history}/>}
+      {activeSection==="history" && canManageUsers && accountsLoaded && <AdminHistory events={history}/>}
       {status && <p className="admin-notice" role="status" aria-live="polite">{status}</p>}
       {canManageUsers && activeSection === "users" && setupLink && (
         <section className="admin-form" aria-label="User setup link">
@@ -620,6 +597,9 @@ export function UserAdministration({
         </section>
       )}
       {canManageUsers && activeSection === "users" && showForm && (
+        <AccessibleDialog labelledBy="add-account" close={()=>{if (!creatingUser) setShowForm(false);}} className="ac-panel ac-drawer" backdropClassName="ac-overlay">
+        <div className="ac-row"><h2 id="add-account">Add user</h2><button aria-label="Close" disabled={creatingUser} onClick={()=>setShowForm(false)}><X/></button></div>
+        {status && <p role="status">{status}</p>}
         <form className="admin-form" onSubmit={create}>
           <label>
             First name
@@ -656,6 +636,7 @@ export function UserAdministration({
             Temporary password
             <input
               name="temporaryPassword"
+              autoComplete="new-password"
               type="password"
               minLength={12}
               required
@@ -674,19 +655,12 @@ export function UserAdministration({
             </button>
           </div>
         </form>
+        </AccessibleDialog>
       )}
       {canManageUsers && activeSection === "integrations" && <IntegrationAdministration />}
-      {activeSection === "lists" && <section className="reference-admin">
-        <div className="reference-intro">
-          <small className="admin-eyebrow">Organisation configuration</small>
-          <h2>Organisation lists</h2>
-          <p>
-            Keep asset owners, departments, brands, models, locations and approved
-            vendors consistent across your organisation.
-          </p>
-        </div>
+      {(activeSection === "lists" || activeSection === "locations") && <section className="reference-admin">
         <nav className="reference-tabs" aria-label="Organisation list types">
-          {referenceGroups.filter(group => canManageUsers || group.type === "location").map((group) => (
+          {referenceGroups.filter(group => activeSection==="locations" ? group.type==="location" : group.type!=="location").map((group) => (
             <button
               key={group.type}
               className={activeReference === group.type ? "active" : ""}
@@ -712,8 +686,11 @@ export function UserAdministration({
               locations={referenceData.locations} hierarchy={referenceData.locationHierarchy} details={referenceData.locationDetails}
               onAdd={event => void createReference(event)} onSave={(event, location) => void saveLocation(event, location)}
               onRemove={location => void removeReference("location", location)}
-            /> : activeGroup.type === "model" ? <AssetModels brands={referenceData.brands} modelsByBrand={referenceData.modelsByBrand}
-              onAdd={saveReference} onRemove={model => void removeReference("model", model)}
+            /> : activeGroup.type === "model" ? <AssetModels brands={referenceData.brands} models={referenceData.modelCatalogue ?? []}
+              onAdd={(brand, name, category) => saveReference({ type: "model", brand, name, category })}
+              onCategorize={(model, category) => saveReference({ type: "model", name: model.name, modelId: model.id, previousCategory: model.category, category })}
+              onRefresh={() => load().catch(() => setStatus("Change saved, but the catalogue could not be refreshed."))}
+              onRemove={model => void removeReference("model", model.name, model.brand, model.id)}
             /> : <form
               className={`reference-form ${activeGroup.type === "vendor" ? "vendor-form" : ""}`}
               onSubmit={createReference}
@@ -1031,62 +1008,62 @@ export function UserAdministration({
         </div>
       </section>}
       {canManageUsers && activeSection === "users" && (
-        <section className="admin-users">
-          {users.map((user) => (
-            <article key={user.id}>
-              <span className="admin-avatar">
-                <UserRound size={20} />
-              </span>
-              <div>
-                <strong>
-                  {user.firstName} {user.lastName}
-                </strong>
-                <small>{user.email}</small>
-              </div>
-              <form
-                className="user-role-form"
-                onSubmit={(event) => void changeRole(event, user)}
-              >
-                <select
-                  name="role"
-                  defaultValue={user.role}
-                  aria-label={`Role for ${user.firstName} ${user.lastName}`}
-                >
-                  <option value="company_admin">Organisation Admin</option>
-                  <option value="lead">IT Manager</option>
-                  <option value="engineer">Editor</option>
-                  <option value="it_team">IT Team</option>
-                  <option value="financial">Financial</option>
-                  <option value="auditor">Auditor</option>
-                  <option value="read_only">Viewer</option>
-                </select>
-                <button type="submit">Save role</button>
-              </form>
-              <b className={user.emailVerifiedAt ? "active" : "pending"}>
-                {user.emailVerifiedAt ? "Verified" : "Pending setup"}
-              </b>
-              <div className="user-actions">
+        <>
+          {accountsLoaded && <AccountStats users={users} onFilter={filter=>{setQuery("");setRoleFilter("");setAccess(filter);}}/>}
+          <div className="ac-filters">
+            <input type="search" aria-label="Search users" placeholder="Search name or email" value={query} onChange={e=>setQuery(e.target.value)}/>
+            <select aria-label="Filter by role" value={roleFilter} onChange={e=>setRoleFilter(e.target.value)}>
+              <option value="">All roles</option>
+              {Object.entries(roleNames).map(([role,name])=><option key={role} value={role}>{name}</option>)}
+            </select>
+            <select aria-label="Filter by status" value={access} onChange={e=>setAccess(e.target.value)}>
+              <option value="">All statuses</option><option value="active">Active</option>
+              <option value="inactive">Inactive</option><option value="pending">Pending setup</option>
+            </select>
+            <button onClick={()=>{setQuery("");setRoleFilter("");setAccess("");}}>Clear filters</button>
+          </div>
+          <div className="ac-table">
+            <table><thead><tr><th>User</th><th>Role</th><th>Access</th><th>Verification</th><th>Actions</th></tr></thead>
+              <tbody>{filteredUsers.map(user=><tr key={user.id}>
+                <td><button className="ac-person" onClick={()=>setEditingUserId(user.id)}>
+                  <span>{user.firstName[0]}{user.lastName[0]}</span>
+                  <div>{user.firstName} {user.lastName}<small>{user.email}</small></div>
+                </button></td>
+                <td>{roleNames[user.role] || user.role}</td>
+                <td><span className={"ac-access "+accessState(user)}>{accessState(user)}</span></td>
+                <td><span className={user.emailVerifiedAt?"ac-good":"ac-pending"}>{user.emailVerifiedAt?"Verified":user.status==="active"?"Pending setup":"Unverified"}</span></td>
+                <td><button aria-label={`Actions for ${user.email}`} onClick={()=>setActionsId(user.id)}><Ellipsis/></button></td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+          {accountsLoaded && <p role="status">{filteredUsers.length} of {users.length} users</p>}
+          {users.filter(u=>u.id===(editingUserId || resettingUserId || actionsId)).map(user=>
+            <AccessibleDialog key={user.id} labelledBy="account-title" close={closePanel} className="ac-panel ac-drawer" backdropClassName="ac-overlay">
+              <div className="ac-row"><h2 id="account-title">{user.firstName} {user.lastName}</h2><button aria-label="Close" onClick={closePanel}><X/></button></div>
+              <p>{user.email}</p>
+              {status && <p role="status">{status}</p>}
+              {actionsId===user.id && (<div className="user-actions">
                 {user.authProvider === "local" && user.status === "active" && user.id !== currentUserId && (
-                  <button type="button" disabled={busyUserId !== null} onClick={() => setResettingUserId(resettingUserId === user.id ? null : user.id)}>
+                  <button type="button" disabled={busyUserId !== null} onClick={() => {setActionsId(null);setResettingUserId(user.id);}}>
                     <KeyRound size={15} />Reset temporary password
                   </button>
                 )}
-                <button type="button" onClick={() => setEditingUserId(editingUserId === user.id ? null : user.id)}>
-                  <Pencil size={15} />Edit
+                <button type="button" onClick={() => {setActionsId(null);setEditingUserId(user.id);}}>
+                  <Pencil size={15} />Edit details &amp; role
                 </button>
-                {!user.emailVerifiedAt && (
-                  <button onClick={() => void resend(user)}>{emailInvitationsAvailable ? "Resend email" : "New setup link"}</button>
+                {accessState(user)==="pending" && (
+                  <button onClick={() => {closePanel();void resend(user);}}>{emailInvitationsAvailable ? "Resend email" : "New setup link"}</button>
                 )}
                 {user.authProvider !== "entra" && user.status === "active" && (
-                  <button onClick={() => void sendReset(user)}><Mail size={15} />Reset password</button>
+                  <button onClick={() => {closePanel();void sendReset(user);}}><Mail size={15} />Reset password</button>
                 )}
-                <button onClick={() => void toggle(user)}>
+                <button disabled={!currentUserId || user.id===currentUserId} onClick={() => {closePanel();void toggle(user);}}>
                   {user.status === "active" ? "Deactivate" : "Reactivate"}
                 </button>
-                <button type="button" disabled={!currentUserId || user.id === currentUserId || busyUserId !== null} title={user.id === currentUserId ? "You cannot delete your own account" : `Delete ${user.email}`} onClick={() => void removeUser(user)}>
+                <button type="button" disabled={!currentUserId || user.id === currentUserId || busyUserId !== null} title={user.id === currentUserId ? "You cannot delete your own account" : `Delete ${user.email}`} onClick={() => {closePanel();void removeUser(user);}}>
                   <Trash2 size={15} />{busyUserId === user.id && resettingUserId !== user.id ? "Deleting…" : "Delete"}
                 </button>
-              </div>
+              </div>)}
               {resettingUserId === user.id && (
                 <form className="user-edit-form" onSubmit={(event) => void resetTemporary(event, user)}>
                   <label>New temporary password<input name="temporaryPassword" type="password" autoComplete="new-password" minLength={12} required /></label>
@@ -1109,11 +1086,35 @@ export function UserAdministration({
                   </div>
                 </form>
               )}
-            </article>
-          ))}
-        </section>
+
+              {editingUserId===user.id && <>
+                <h3>Application access</h3>
+              <form
+                className="user-role-form"
+                onSubmit={(event) => void changeRole(event, user)}
+              >
+                <select
+                  name="role"
+                  defaultValue={user.role}
+                  aria-label={`Role for ${user.firstName} ${user.lastName}`}
+                >
+                  <option value="company_admin">Organisation Admin</option>
+                  <option value="lead">IT Manager</option>
+                  <option value="engineer">Editor</option>
+                  <option value="it_team">IT Team</option>
+                  <option value="financial">Financial</option>
+                  <option value="auditor">Auditor</option>
+                  <option value="read_only">Viewer</option>
+                </select>
+                <button type="submit">Save role</button>
+              </form>
+
+                <button onClick={()=>{setEditingUserId(null);setActionsId(user.id);}}>More actions</button>
+              </>}
+            </AccessibleDialog>
+          )}
+        </>
       )}
-    </div>
-    </AppShell>
+    </main>
   );
 }

@@ -161,7 +161,7 @@ try {
   await page.getByRole('cell',{name:'Engineering',exact:true}).waitFor();
   await page.getByRole('cell',{name:'Sydney',exact:true}).waitFor();
   await page.goto(origin+'/admin');
-  await page.getByRole('button',{name:'Microsoft integration',exact:true}).click();
+  await page.locator('.ac-modules a[href*=integrations]').click();
   await page.getByRole('heading',{name:'Onboarding and offboarding email',exact:true}).waitFor();
   assert.equal(await page.getByLabel('Mailbox address',{exact:true}).count(),2);
   assert.equal(await page.getByLabel('Microsoft tenant ID',{exact:true}).count(),2);

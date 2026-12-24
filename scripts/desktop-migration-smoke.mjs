@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {stripTypeScriptTypes} from 'node:module';
 import Database from 'better-sqlite3';
+import { migrateAssetModelUniqueness } from '../src/core/database/migrations/asset-model-uniqueness.ts';
 const work = fs.mkdtempSync(path.join(os.tmpdir(),'desktop-migration-'));
 const file = path.join(work,'v11.sqlite');
 const legacy = new Database(file);
@@ -21,7 +22,7 @@ legacy.exec(`create table assets(id text primary key, company_id text, name text
   create trigger reference_revision after insert on company_reference_items begin update revisions set updates=updates+1; end;
   create index reference_lookup on company_reference_items(company_id,name);`);
 const originalLedger = legacy.prepare('select * from schema_migrations').all();legacy.close();
-const context = vm.createContext({Database,resolveWritableDbPath:()=>file,console});
+const context = vm.createContext({Database,migrateAssetModelUniqueness,resolveWritableDbPath:()=>file,console});
 const source=fs.readFileSync('src/lib/database/assets-db.ts','utf8');
 const slice=source.slice(source.indexOf('export function getDb()'),source.indexOf('export function randomId'));
 vm.runInContext('let db;'+stripTypeScriptTypes(slice.replace(/\bexport /g,'')),context);

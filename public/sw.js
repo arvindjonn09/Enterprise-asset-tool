@@ -1,8 +1,8 @@
 /* Public app files only. Stocktake uploads have their own IndexedDB queue. */
-const CACHE = "asset-management-static-v4";
+const CACHE = "asset-management-static-v5";
 const OFFLINE_PAGE = "/offline.html";
 const OFFLINE_FILES = [OFFLINE_PAGE, "/offline.css"];
-const PUBLIC_FILES = new Set([...OFFLINE_FILES, "/igt-logo.png", "/Back%20ground.jpg", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"]);
+const PUBLIC_FILES = new Set([...OFFLINE_FILES, "/igt-logo.png", "/Back%20ground.jpg", "/icon-192.png", "/icon-512.png"]);
 
 async function publicAsset(url) {
   const request = new Request(url, { credentials: "omit" });

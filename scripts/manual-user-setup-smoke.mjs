@@ -57,6 +57,12 @@ try {
   assert.ok(oldToken);
   db = new Database(databasePath);
   const account = db.prepare('select * from users where id=?').get(created.id);
+  const historyResponse = await request('/api/users?history=1', undefined, adminCookie);
+  assert.equal(historyResponse.status, 200);
+  const { history } = await historyResponse.json();
+  assert.ok(history.some(event => event.action === 'user_created' && event.targetName === 'Manual User'));
+  assert.ok(history.every(event => Object.keys(event).every(key => ['id','actorName','action','createdAt','targetName'].includes(key))));
+  assert.equal((await request('/api/users?history=1')).status, 401);
   assert.equal(account.email_verified_at, null);
   assert.equal(account.must_change_password, 1);
   assert.notEqual(account.password_hash, password);

@@ -6,6 +6,8 @@ import { clearInvalidOnInput, validateWholeForm } from "@/components/shared/form
 import { repairCurrencies } from "@/lib/assets/asset-specs";
 import Link from "next/link";
 import { ArrowLeft, ChevronRight, Bell, ClipboardCheck, Download, Handshake, MapPin, Plus, RefreshCw, Search, Wrench } from "lucide-react";
+import { OutlookEmailDialog } from "../shared/outlook-email-dialog";
+import type { HandoverEmailDraft } from "@/lib/operations/handovers";
 import { AppMobileNav } from "@/components/navigation/app-mobile-nav";
 import { AppSidebarNav } from "@/components/navigation/app-sidebar-nav";
 import { SidebarProfile } from "@/components/profile/sidebar-profile";
@@ -51,6 +53,7 @@ export function OperationsPage({ kind, stocktakeId, workspaceName, queueScope, i
   const [data, setData] = useState<Data>(empty);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
+  const [emailDrafts, setEmailDrafts] = useState<HandoverEmailDraft[] | null>(null);
   const [unregisteredAsset, setUnregisteredAsset] = useState<{
     code: string;
     location: string;
@@ -120,7 +123,11 @@ export function OperationsPage({ kind, stocktakeId, workspaceName, queueScope, i
   async function command(action: string, body: Record<string, unknown>) {
     setMessage("Saving…");
     setUnregisteredAsset(null);
-    const response = await fetch("/api/operations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...body }) });
+    const response = await fetch("/api/operations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...body }) }).catch(() => null);
+    if (!response) {
+      setMessage("Could not confirm the save. Refresh the records before retrying.");
+      return false;
+    }
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {
       if (action === "scanStocktake" && result.error === "No asset matches that tag, barcode, or serial number.") {
@@ -130,10 +137,31 @@ export function OperationsPage({ kind, stocktakeId, workspaceName, queueScope, i
       if (response.status === 409) void load();
       return false;
     }
-    setMessage(result.result?.linkEmailed === false ? "Saved. The confirmation link was not emailed: check the history, then resend the link or record receipt in person." : "Saved successfully.");
+    if (action === "reviewHandoverStaffEmail") {
+      setMessage("");
+      setEmailDrafts(result.result.emailDrafts);
+      return true;
+    }
+    setMessage(result.result?.linkEmailed === false ? "Saved. Use Prepare new confirmation email or record receipt in person." : "Saved successfully.");
     setOpen(false);
     await load();
+    if (Array.isArray(result.result?.emailDrafts)) setEmailDrafts(result.result.emailDrafts);
     return true;
+  }
+
+  const directSendIndex = emailDrafts?.findIndex(draft => draft.directSend) ?? -1;
+  const directDraft = emailDrafts?.[directSendIndex];
+  const directSend = directDraft?.directSend;
+  async function sendHandoverEmail() {
+    const response = await fetch("/api/operations", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "sendPreparedHandoverLink", ...directSend, expectedRecipient: directDraft?.to }),
+    }).catch(() => null);
+    const payload = await response?.json().catch(() => null);
+    void load();
+    if (!response?.ok || typeof payload?.result?.linkEmailed !== "boolean")
+      throw new Error(payload?.error || "Could not confirm sending. Check the handover history.");
+    return payload.result.linkEmailed;
   }
 
   const needle = query.toLowerCase();
@@ -169,6 +197,7 @@ export function OperationsPage({ kind, stocktakeId, workspaceName, queueScope, i
         </>
         : <Notifications rows={data.notifications.filter(matches)} command={command} />}
     </section>
+    {emailDrafts && <OutlookEmailDialog drafts={emailDrafts} close={() => setEmailDrafts(null)} directSend={directSend ? { index: directSendIndex, send: sendHandoverEmail } : undefined} />}
     <AppMobileNav isAdmin={isAdmin} canViewFinancials={canViewFinancials} />
   </main>;
 }

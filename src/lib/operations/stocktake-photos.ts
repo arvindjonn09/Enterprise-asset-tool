@@ -19,7 +19,7 @@ import { resolveWritableDataDir } from "@/lib/database/db-path";
 import { AssetManagementError, migrateAssetManagementSchema, saveManagedAsset } from "@/lib/assets/asset-management";
 import { recordStocktakeCode, recordStocktakeObservation } from "@/lib/operations/asset-operations";
 import { assetTypeRequiresSpecs } from "@/lib/assets/asset-specs";
-import { deviceLabelEvidence } from "@/lib/operations/device-label";
+import { deviceLabelEvidence, lenovoBoxSerials } from "@/lib/operations/device-label";
 
 type SessionUser = NonNullable<ReturnType<typeof getSessionUser>>;
 type Processor = Pick<SessionUser, "companyId" | "id">;
@@ -172,6 +172,7 @@ export function listStocktakePhotoBatches(stocktakeId: string, actor: SessionUse
     order by datetime(batches.created_at) desc limit 10`).all(companyId, stocktakeId) as Array<Record<string, unknown>>;
   const photos = database.prepare(`select photos.id,photos.batch_id as batchId,photos.file_name as fileName,photos.status,
     coalesce(photos.detected_serial,'') as detectedSerial,coalesce(photos.confidence,0) as confidence,
+    coalesce(photos.raw_text,'') as rawText,
     coalesce(photos.error,'') as error,photos.created_at as createdAt,photos.processed_at as processedAt,
     coalesce(assets.name,'') as assetTag,coalesce(assets.location,'') as assetLocation,coalesce(assets.status,'') as assetStatus,
     coalesce(assets.type,observations.device_type,'') as deviceType,coalesce(assets.brand,observations.brand,'') as brand,
@@ -369,7 +370,7 @@ async function processBatch(batchId: string) {
       database.prepare(`update asset_stocktake_photos set status='processing',error=null where id=?`).run(photo.id);
       try {
         const ocr = await recognizePhoto(storedPath(photo.storedName), worker);
-        const classification = classifyOcr(batch.companyId, batch.id, photo.id, ocr.text, ocr.confidence, ocr.barcodeSerials);
+        const classification = classifyOcr(batch.companyId, batch.id, photo.id, ocr.text, ocr.confidence, ocr.barcodeSerials, ocr.suggestion);
         const details = extractDeviceDetails(batch.companyId, ocr.text);
         if (classification.asset && classification.exact) {
           const status = applyAssetMatch(photo, classification.asset, actor, ocr.confidence, ocr.text);
@@ -415,14 +416,14 @@ function syncPhotoObservation(photoId: string, classification: "registered" | "n
 }
 
 async function recognizePhoto(filePath: string, worker: Worker) {
-  let best: { image: Buffer; result: Awaited<ReturnType<Worker["recognize"]>>; score: number } | undefined;
+  let best: { image: Buffer; result: Awaited<ReturnType<Worker["recognize"]>>; score: number; angle: number } | undefined;
   const rotationTexts: string[] = [];
   const barcodeValues: string[] = [];
   for (const angle of [0, 90, 180, 270]) {
     const image = await sharp(filePath, { limitInputPixels: 40_000_000 }).rotate(angle)
       .resize({ width: 2400, height: 3200, fit: "inside", withoutEnlargement: true })
       .greyscale().normalize().sharpen().png().toBuffer();
-    await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT });
+    await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT, tessedit_char_whitelist: "", tessedit_char_blacklist: "" });
     const result = await worker.recognize(image, {}, { blocks: true });
     const text = result.data.text.toUpperCase();
     rotationTexts.push(result.data.text);
@@ -433,7 +434,7 @@ async function recognizePhoto(filePath: string, worker: Worker) {
       + (/LENOVO|DELL|HP|APPLE|MICROSOFT|SAMSUNG/.test(text) ? 20 : 0)
       + (/THINKPAD|LATITUDE|ELITEBOOK|MACBOOK|SURFACE/.test(text) ? 20 : 0)
       + (result.data.confidence || 0) / 10;
-    if (!best || score > best.score) best = { image, result, score };
+    if (!best || score > best.score) best = { image, result, score, angle };
   }
   if (!barcodeValues.some((value) => normalizeBarcodeSerial(value))) {
     for (const angle of [10, 80, 100, 170, 190, 260, 280, 350]) {
@@ -467,10 +468,29 @@ async function recognizePhoto(filePath: string, worker: Worker) {
     extraText.push(result.data.text);
     extraConfidence.push(result.data.confidence);
   }
+  const text = [...rotationTexts, ...extraText].filter(Boolean).join("\n").trim();
+  const barcodeSerials = [...new Set(barcodeValues.map(normalizeBarcodeSerial).filter(Boolean))];
+  let suggestion = "";
+  // Ask for confirmation when a second reading without letter O changes a monitor serial.
+  if (/THINK\s*VISION/i.test(text) && /\bV(?:O[A-Z0-9]|[A-Z0-9]O)[A-Z0-9]{5}\b/i.test(text)
+    && !lenovoBoxSerials(text, barcodeSerials).hasBarcode) {
+    try {
+      await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK, tessedit_char_whitelist: "", tessedit_char_blacklist: "Oo" });
+      const smooth = await sharp(filePath, { limitInputPixels: 40_000_000 }).rotate(best.angle)
+        .resize({ width: 2400, height: 3200, fit: "inside", withoutEnlargement: true })
+        .greyscale().normalize().png().toBuffer();
+      const retry = await worker.recognize(smooth, { rotateAuto: true });
+      const { values } = lenovoBoxSerials(retry.data.text, []);
+      if (values.length === 1 && /^V\d\d/.test(values[0])) suggestion = values[0];
+    } catch {
+      // Keep the original OCR and barcodes if the optional reading fails.
+    }
+  }
   return {
-    text: [...rotationTexts, ...extraText].filter(Boolean).join("\n").trim(),
+    text,
+    suggestion,
     confidence: Math.round(Math.max(first.data.confidence || 0, ...extraConfidence, 0)),
-    barcodeSerials: [...new Set(barcodeValues.map(normalizeBarcodeSerial).filter(Boolean))],
+    barcodeSerials,
   };
 }
 
@@ -505,6 +525,7 @@ async function scanBarcodes(image: Buffer) {
 
 function normalizeBarcodeSerial(value: string) {
   let normalized = cleanSerial(value);
+  if (/^(?:1P(?:40|4X|6\d)[A-Z0-9]{8}|GMC\d{9,})$/.test(normalized)) return "";
   const lenovoSerial = normalized.match(/PF[A-Z0-9]{6}/)?.[0];
   if (lenovoSerial) normalized = lenovoSerial;
   if (normalized.length < 5 || normalized.length > 24) return "";
@@ -529,15 +550,39 @@ function extractCandidates(text: string) {
   return { explicit: unique(explicit), all: unique([...explicit, ...general]) };
 }
 
-function classifyOcr(companyId: string, batchId: string, photoId: string, text: string, confidence: number, barcodeSerials: string[] = []) {
+function classifyOcr(companyId: string, batchId: string, photoId: string, text: string, confidence: number, barcodeSerials: string[] = [], suggestion = "") {
   const candidates = extractCandidates(text);
-  const trusted = [...new Set([...barcodeSerials, ...candidates.explicit])];
+  const { values: boxSerials, hasBarcode } = lenovoBoxSerials(text, barcodeSerials);
+  if (suggestion && !hasBarcode && !boxSerials.includes(suggestion)) {
+    return { status: "needs_review" as PhotoStatus, serial: suggestion, exact: false,
+      error: "Check the suggested serial against the label. OCR may have confused letters and digits." };
+  }
+  if (boxSerials.length > 1) {
+    return { status: "needs_review" as PhotoStatus, serial: "", exact: false,
+      error: "Conflicting serial numbers detected. Check the S/N on the label." };
+  }
+  if (!hasBarcode && /^V(?:O.|.O)/.test(boxSerials[0] || "") && /THINK\s*VISION/i.test(text)) {
+    return { status: "needs_review" as PhotoStatus, serial: boxSerials[0], exact: false,
+      error: "Check the letter O and digit 0 against the S/N on the label." };
+  }
+  const trusted = boxSerials.length ? boxSerials : [...new Set([...barcodeSerials, ...candidates.explicit])];
   const assets = getDb().prepare(`select id,upper(serial_number) as serial,name as assetTag,
     coalesce(location,'') as location,status,type as deviceType,coalesce(brand,'') as brand,coalesce(model,'') as model
     from assets where company_id=? and coalesce(serial_number,'')!=''`)
     .all(companyId) as AssetMatch[];
-  for (const candidate of candidates.all) {
+  for (const candidate of boxSerials.length ? boxSerials : candidates.all) {
     const asset = assets.find((item) => cleanSerial(item.serial) === candidate);
+    if (asset && boxSerials.length && !hasBarcode && /[1IL]$/.test(candidate)) {
+      const prefix = candidate.slice(0, -1);
+      const ambiguous = assets.some((item) => item.id !== asset.id &&
+        ["1", "I", "L"].some((end) => cleanSerial(item.serial) === prefix + end));
+      if (ambiguous) return { status: "needs_review" as PhotoStatus, serial: candidate, exact: false,
+        error: "Similar registered serials. Confirm the last character on the label." };
+    }
+    if (asset && boxSerials.length && !candidates.all.includes(candidate)) {
+      return { status: "needs_review" as PhotoStatus, serial: asset.serial, asset, exact: false,
+        error: "Confirm the extracted serial against the S/N on the label." };
+    }
     if (asset) return { status: "matched" as PhotoStatus, serial: asset.serial, asset, exact: true, error: "" };
   }
 
@@ -551,6 +596,10 @@ function classifyOcr(companyId: string, batchId: string, photoId: string, text: 
   const nextAsset = scored.find((item) => item.asset.id !== best?.asset.id);
   const threshold = best && cleanSerial(best.asset.serial).length >= 8 ? 2 : 1;
   if (best && best.distance <= threshold && (!nextAsset || nextAsset.distance >= best.distance + 2)) {
+    if (boxSerials.length) {
+      return { status: "needs_review" as PhotoStatus, serial: best.candidate, exact: false,
+        error: "Similar registered serial " + best.asset.serial + ". Check the S/N on the label." };
+    }
     return {
       status: "needs_review" as PhotoStatus,
       serial: best.asset.serial,
@@ -560,7 +609,7 @@ function classifyOcr(companyId: string, batchId: string, photoId: string, text: 
     };
   }
   const serial = trusted[0] || "";
-  if (serial && (barcodeSerials.includes(serial) || confidence >= 35)) return { status: "unregistered" as PhotoStatus, serial, exact: false, error: "" };
+  if (serial && (hasBarcode || barcodeSerials.includes(serial) || confidence >= 35)) return { status: "unregistered" as PhotoStatus, serial, exact: false, error: "" };
   return {
     status: "error" as PhotoStatus,
     serial,
@@ -594,15 +643,16 @@ function extractDeviceDetails(companyId: string, text: string): DeviceDetails {
   return { deviceType, brand, model };
 }
 
-function applyAssetMatch(photo: { id: string; batchId: string; stocktakeId: string }, asset: AssetMatch, actor: Processor, confidence: number, rawText = "") {
+function applyAssetMatch(photo: { id: string; batchId: string; stocktakeId: string }, asset: AssetMatch, actor: Processor, confidence: number, rawText?: string) {
   const database = getDb();
+  const detectedText = rawText?.slice(0, 4000) ?? null;
   const duplicate = database.prepare(`select id from asset_stocktake_photos where stocktake_id=? and id!=? and asset_id=?
     and status in ('matched','unexpected','duplicate') limit 1`).get(photo.stocktakeId, photo.id, asset.id);
   const now = new Date().toISOString();
   if (duplicate) {
-    database.prepare(`update asset_stocktake_photos set status='duplicate',detected_serial=?,confidence=?,raw_text=?,
+    database.prepare(`update asset_stocktake_photos set status='duplicate',detected_serial=?,confidence=?,raw_text=coalesce(?,raw_text),
       asset_id=?,error='This serial was already found in another photo in this batch.',processed_at=? where id=?`)
-      .run(asset.serial, confidence, rawText.slice(0, 4000), asset.id, now, photo.id);
+      .run(asset.serial, confidence, detectedText, asset.id, now, photo.id);
     return "duplicate" as PhotoStatus;
   }
   const expected = database.prepare(`select 1 from asset_stocktakes stocktakes
@@ -612,8 +662,8 @@ function applyAssetMatch(photo: { id: string; batchId: string; stocktakeId: stri
     ))`).get(photo.stocktakeId, asset.location, asset.id);
   recordStocktakeCode({ id: photo.stocktakeId, code: asset.serial }, actor);
   const status: PhotoStatus = expected ? "matched" : "unexpected";
-  database.prepare(`update asset_stocktake_photos set status=?,detected_serial=?,confidence=?,raw_text=?,asset_id=?,error=null,processed_at=? where id=?`)
-    .run(status, asset.serial, confidence, rawText.slice(0, 4000), asset.id, now, photo.id);
+  database.prepare(`update asset_stocktake_photos set status=?,detected_serial=?,confidence=?,raw_text=coalesce(?,raw_text),asset_id=?,error=null,processed_at=? where id=?`)
+    .run(status, asset.serial, confidence, detectedText, asset.id, now, photo.id);
   return status;
 }
 

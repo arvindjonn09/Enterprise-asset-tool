@@ -2,18 +2,21 @@
 
 import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { Camera, Check, Images, LoaderCircle, RotateCcw, Trash2, Upload, ZoomIn } from "lucide-react";
-import { assetTypes } from "@/lib/assets/asset-specs";
+import { assetModelOptional, assetTypeRequiresSpecs, assetTypes } from "@/lib/assets/asset-specs";
 import { evaluateFrameQuality, type QualityResult } from "@/lib/operations/camera-quality";
 import { queueStocktakeItem } from "@/lib/operations/stocktake-offline";
 import { DiskEditor } from "@/components/assets/asset-register-fields";
 import { assetPlaces, type StorageDisk } from "@/lib/assets/desktop-register";
+import { StocktakeModelField, StocktakePhotoText, type PhotoReferenceData } from "./stocktake-photo-fields";
 
 type PhotoStatus = "uploaded" | "processing" | "matched" | "unexpected" | "unregistered" | "needs_review" | "duplicate" | "error";
+type PostPhotoAction = (action: string, body: Record<string, unknown>, reportError?: (message: string) => void) => Promise<boolean>;
 type Photo = {
   id: string;
   fileName: string;
   status: PhotoStatus;
   detectedSerial: string;
+  rawText: string;
   confidence: number;
   error: string;
   assetTag: string;
@@ -63,6 +66,8 @@ export function StocktakePhotoBatch({ stocktakeId, location, queueScope, onQueue
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState("");
   const [message, setMessage] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [lastAddedPhotoId, setLastAddedPhotoId] = useState("");
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
   const [selectedCamera, setSelectedCamera] = useState(() => typeof window === "undefined" ? "" : localStorage.getItem("stocktake-camera") || "");
@@ -98,9 +103,9 @@ export function StocktakePhotoBatch({ stocktakeId, location, queueScope, onQueue
       setBatches(next);
       setSelectedId((current) => current && next.some((batch) => batch.id === current) ? current : next[0]?.id || "");
       setRetryingPhotoId((current) => current && next.some((batch) => batch.photos.some((photo) => photo.id === current && ["uploaded", "processing"].includes(photo.status))) ? current : "");
-      setMessage("");
+      setLoadError("");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Unable to load photo batches.");
+      setLoadError(error instanceof Error ? error.message : "Unable to load photo batches.");
     } finally {
       setLoading(false);
     }
@@ -177,7 +182,7 @@ export function StocktakePhotoBatch({ stocktakeId, location, queueScope, onQueue
       const bytes = Uint8Array.from(atob(detail.base64), (character) => character.charCodeAt(0));
       const file = new File([bytes], `stocktake-${Date.now()}.jpg`, { type: detail.mimeType || "image/jpeg" });
       const saved = await uploadPhotos([file], detail.code || detail.serial || "", true, detail.deviceType || photoType, detail.brand || "", detail.model || "");
-      if (saved) setMessage("Photo captured and device details are being generated.");
+      if (saved) setMessage("Photo captured.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "The scanned photo could not be uploaded.");
     }
@@ -326,26 +331,37 @@ export function StocktakePhotoBatch({ stocktakeId, location, queueScope, onQueue
     return () => window.cancelAnimationFrame(animationFrame);
   }, [cameraStream]);
 
-  async function post(action: string, body: Record<string, unknown>) {
+  async function post(action: string, body: Record<string, unknown>, reportError: (message: string) => void = setMessage): Promise<boolean> {
     if (action === "retry") setRetryingPhotoId(String(body.photoId || ""));
-    setMessage(action === "retry" ? "Retrying this photo…" : "Saving…");
+    setMessage(action === "retry" ? "Retrying this photo…" : action === "save" ? "" : "Saving…");
     const response = await fetch("/api/stocktake-photos", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action, ...body }),
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) {
+    }).catch(() => null);
+    const result = await response?.json().catch(() => null);
+    const confirmedSave = result?.created === true || (result?.created === false && result?.alreadyListed === true);
+    if (!response || (response.ok && action === "save" && !confirmedSave)) {
       if (action === "retry") setRetryingPhotoId("");
-      setMessage(result.error || "Unable to update this photo batch.");
+      setMessage("");
+      reportError("Could not confirm the update. Check your connection and reload the stocktake page before retrying.");
       return false;
     }
-    setMessage(action === "queue" ? "Generating device details…"
-      : action === "retry" ? "Retrying this photo…"
-      : result.alreadyListed ? "This device is already listed in stock."
-      : action === "save" ? "Device added to stock."
-      : "Photo result updated.");
+    if (!response.ok) {
+      if (action === "retry") setRetryingPhotoId("");
+      setMessage("");
+      reportError(result?.error || "Unable to update this photo batch.");
+      return false;
+    }
     await load();
+    if (action === "save") {
+      if (result.created) setLastAddedPhotoId(String(body.photoId));
+      setMessage(result.created
+        ? `Device added to stock${result.assetTag ? ` (${result.assetTag})` : ""}.`
+        : "This device is already listed in stock.");
+    } else {
+      setMessage("");
+    }
     onChanged();
     return true;
   }
@@ -389,12 +405,13 @@ export function StocktakePhotoBatch({ stocktakeId, location, queueScope, onQueue
     <small className="photo-guidance">Keep the serial label close, sharp, and inside the frame. Up to 40 photos; 15 MB each.</small>
     {(loading || uploading) && <div className="photo-progress" role="status"><LoaderCircle className="spin" size={16} />{uploading || "Loading photos…"}</div>}
     {message && <div className="photo-message" role="status">{message}</div>}
+    {loadError && <div className="photo-message error" role="alert">{loadError}</div>}
     {selected?.status === "draft" && <DraftBatch batch={selected} onRemove={(id) => void remove(id)} onProcess={() => void post("queue", { batchId: selected.id })} />}
     {(selected?.status === "queued" || selected?.status === "processing") && <div className="photo-processing" role="status">
       <LoaderCircle className="spin" size={20} /><strong>{retryingPhotoId ? "Retrying this photo…" : "Generating device details…"}</strong><span>{retryingPhotoId ? "The other photo results remain unchanged." : `${selected.processed} of ${selected.total} photos processed. You can leave this page.`}</span>
     </div>}
     {selected?.status === "failed" && <div className="photo-message error">{selected.error || "Photo processing stopped. Retry the affected photos."}</div>}
-    {(selected?.status === "completed" || !!retryingPhotoId) && <PhotoResults batch={selected} retryingPhotoId={retryingPhotoId} stocktakeId={stocktakeId} location={location} onPost={post} onRemove={(id) => void remove(id)} />}
+    {(selected?.status === "completed" || !!retryingPhotoId) && <PhotoResults batch={selected} retryingPhotoId={retryingPhotoId} lastAddedPhotoId={lastAddedPhotoId} location={location} onPost={post} onRemove={(id) => void remove(id)} />}
     {!!batches.length && <small className="photo-retention">Photos are private to your organisation and retained for 30 days for review.</small>}
   </section>;
 }
@@ -409,9 +426,16 @@ function DraftBatch({ batch, onRemove, onProcess }: { batch: Batch; onRemove: (i
   </>;
 }
 
-function PhotoResults({ batch, retryingPhotoId, stocktakeId, location, onPost, onRemove }: { batch: Batch; retryingPhotoId: string; stocktakeId: string; location: string; onPost: (action: string, body: Record<string, unknown>) => Promise<boolean>; onRemove: (id: string) => void }) {
-  const [assetOwners,setAssetOwners]=useState<string[]>([]);
-  useEffect(()=>{let active=true;fetch('/api/assets').then(r=>r.ok?r.json():null).then(data=>{if(active)setAssetOwners(data?.referenceData?.assetOwners || []);}).catch(()=>{});return()=>{active=false;};},[]);
+function PhotoResults({ batch, retryingPhotoId, lastAddedPhotoId, location, onPost, onRemove }: { batch: Batch; retryingPhotoId: string; lastAddedPhotoId: string; location: string; onPost: PostPhotoAction; onRemove: (id: string) => void }) {
+  const [referenceData, setReferenceData] = useState<PhotoReferenceData | null>();
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/assets", { signal: controller.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((data) => { if (!controller.signal.aborted) setReferenceData(data?.referenceData ?? null); })
+      .catch(() => { if (!controller.signal.aborted) setReferenceData(null); });
+    return () => controller.abort();
+  }, []);
   const alreadyListed = batch.photos.filter((photo) => ["matched", "unexpected"].includes(photo.status)).length;
   const manual = batch.photos.filter((photo) => ["unregistered", "needs_review", "error"].includes(photo.status)).length;
   const retryingPhoto = batch.photos.find((photo) => photo.id === retryingPhotoId);
@@ -425,14 +449,21 @@ function PhotoResults({ batch, retryingPhotoId, stocktakeId, location, onPost, o
     if (!photos.length) return null;
     return <details key={section.status} open>
       <summary>{section.title} <span>{photos.length}</span></summary>
-      <div className="photo-result-list">{photos.map((photo) => <PhotoResult key={photo.id} photo={photo} assetOwners={assetOwners} stocktakeId={stocktakeId} location={location} onPost={onPost} onRemove={onRemove} />)}</div>
+      <div className="photo-result-list">{photos.map((photo) => <PhotoResult key={photo.id} photo={photo} referenceData={referenceData} justAdded={photo.id === lastAddedPhotoId} location={location} onPost={onPost} onRemove={onRemove} />)}</div>
     </details>;
   })}</div>;
 }
 
-function PhotoResult({ photo, location, assetOwners, onPost, onRemove }: { photo: Photo; assetOwners:string[]; stocktakeId: string; location: string; onPost: (action: string, body: Record<string, unknown>) => Promise<boolean>; onRemove: (id: string) => void }) {
+function PhotoResult({ photo, location, referenceData, justAdded, onPost, onRemove }: { photo: Photo; referenceData: PhotoReferenceData | null | undefined; justAdded: boolean; location: string; onPost: PostPhotoAction; onRemove: (id: string) => void }) {
+  const [selectedDeviceType, setDeviceType] = useState<string>();
+  const deviceType = selectedDeviceType ?? photo.deviceType;
+  const modelOptional = assetModelOptional(deviceType);
+  const [brand, setBrand] = useState(photo.brand);
+  const [model, setModel] = useState(photo.model);
   const [storageDisks,setStorageDisks]=useState<StorageDisk[]>([]);
   const [storageKnown,setStorageKnown]=useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const needsDetails = ["needs_review", "unregistered", "error"].includes(photo.status);
   const isExisting = ["matched", "unexpected", "duplicate"].includes(photo.status);
   return <article className={`photo-result ${photo.status}`}>
@@ -444,28 +475,37 @@ function PhotoResult({ photo, location, assetOwners, onPost, onRemove }: { photo
       <strong>{photo.assetTag || [photo.brand, photo.model].filter(Boolean).join(" ") || photo.detectedSerial || "Could not read device details"}</strong>
       {[photo.deviceType, photo.brand, photo.model].filter(Boolean).length > 0 && <span>{[photo.deviceType, photo.brand, photo.model].filter(Boolean).join(" · ")}</span>}
       {photo.detectedSerial && <span>Serial: {photo.detectedSerial}</span>}
-      {isExisting && photo.assetTag && <><span className="already-listed">Already listed in stock</span><span>{photo.assetLocation || "No registered location"} · {photo.assetStatus}</span></>}
+      {isExisting && photo.assetTag && <><span className="already-listed">{justAdded ? "Added to stock" : "Already listed in stock"}</span><span>{photo.assetLocation || "No registered location"} · {photo.assetStatus}</span></>}
       {photo.error && <small>{photo.error}</small>}
       {photo.confidence > 0 && <small>OCR confidence: {Math.round(photo.confidence)}%</small>}
-      {needsDetails && <form className="photo-device-form" onSubmit={(event) => {
+      <StocktakePhotoText text={photo.rawText || ""} />
+      {needsDetails && <form className="photo-device-form" onSubmit={async (event) => {
         event.preventDefault();
+        if (saving) return;
         const values = Object.fromEntries(new FormData(event.currentTarget));
-        void onPost("save", { photoId: photo.id, ...values,storageDisks,storageKnown });
+        setSaving(true);
+        setSaveError("");
+        try {
+          await onPost("save", { photoId: photo.id, ...values, storageDisks, storageKnown }, setSaveError);
+        } finally {
+          setSaving(false);
+        }
       }}>
-        <label><span>Device type</span><select name="deviceType" required defaultValue={photo.deviceType}><option value="">Select type</option>{assetTypes.map((type) => <option key={type}>{type}</option>)}</select></label>
-        <label><span>Brand</span><input name="brand" required defaultValue={photo.brand} placeholder="e.g. Lenovo" /></label>
-        <label><span>Model / device name</span><input name="model" required defaultValue={photo.model} placeholder="e.g. ThinkPad P16 Gen 2" /></label>
+        <label><span>Device type</span><select name="deviceType" required value={deviceType} onChange={event => setDeviceType(event.currentTarget.value)}><option value="">Select type</option>{assetTypes.map((type) => <option key={type}>{type}</option>)}</select></label>
+        <label><span>Brand</span><input name="brand" required value={brand} onChange={(event) => setBrand(event.target.value)} placeholder="e.g. Lenovo" /></label>
+        <StocktakeModelField brand={brand} model={model} optional={modelOptional} catalogue={referenceData === null ? null : referenceData?.modelsByBrand} onChange={setModel} />
         <label><span>Serial number</span><input name="serialNumber" className="uppercase placeholder:normal-case" required minLength={5} defaultValue={photo.detectedSerial} placeholder="Enter serial number" /></label>
         <label><span>Condition</span><select name="condition" defaultValue="Good">{["New", "Good", "Fair", "Damaged", "Unusable", "Not working"].map((value) => <option key={value}>{value}</option>)}</select></label>
         <label><span>Processor</span><input name="processor" placeholder="Enter if known" /></label>
         <label><span>RAM</span><input name="ram" placeholder="Enter if known" /></label>
-        <label><span>Asset owner</span><select name="assetOwner"><option value="">NA (not recorded)</option>{assetOwners.map(owner=><option key={owner}>{owner}</option>)}</select></label>
+        <label><span>Asset owner</span><select name="assetOwner"><option value="">NA (not recorded)</option>{referenceData?.assetOwners.map(owner=><option key={owner}>{owner}</option>)}</select></label>
         <label><span>Place</span><select name="place" defaultValue="Instock">{assetPlaces.map(place=><option key={place}>{place}</option>)}</select></label>
         <DiskEditor disks={storageDisks} known={storageKnown} change={(disks,known)=>{setStorageDisks(disks);setStorageKnown(known);}}/>
-        <small>Stock location: {location}. Processor, RAM and storage are required for laptops, desktops, tablets and phones.</small>
-        <div><button type="submit" className="primary">Update stock</button><button type="button" title="Run OCR again" onClick={() => void onPost("retry", { photoId: photo.id })}><RotateCcw size={15} />Retry</button></div>
+        <small>Stock location: {location}.{assetTypeRequiresSpecs(deviceType) ? " Processor, RAM and storage are required." : " Processor, RAM and storage are optional for this device type."}</small>
+        {saveError && <small className="photo-message error" role="alert">{saveError}{modelOptional && saveError === "Add this brand and model in Administration before registering the asset." ? " You can also leave the model blank for this device type." : ""}</small>}
+        <div><button type="submit" className="primary" disabled={saving}>{saving ? "Saving stock…" : "Update stock"}</button><button type="button" disabled={saving} title="Run OCR again" onClick={() => void onPost("retry", { photoId: photo.id })}><RotateCcw size={15} />Retry</button></div>
       </form>}
-      <button type="button" className="photo-delete" onClick={() => onRemove(photo.id)}><Trash2 size={15} />Delete photo</button>
+      <button type="button" className="photo-delete" disabled={saving} onClick={() => onRemove(photo.id)}><Trash2 size={15} />Delete photo</button>
     </div>
   </article>;
 }

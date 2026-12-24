@@ -3,7 +3,8 @@ import "server-only";
 import { migrateAssetManagementSchema } from "@/lib/assets/asset-management";
 import { getDb, randomId } from "@/lib/database/assets-db";
 import { PublicError } from "@/lib/http/http-errors";
-import { inventoryOptions } from "./scheduled-inventory-workbook.mjs";
+import { inventoryMessage, sendInventoryReport } from "./scheduled-inventory-delivery.mjs";
+import { buildInventoryWorkbook, inventoryWorkbookBuffer, inventoryOptions } from "./scheduled-inventory-workbook.mjs";
 import { eligibleInventoryRecipients } from "./scheduled-inventory-settings.mjs";
 
 const statuses = ["Instock", "Assigned", "Reserved"];
@@ -16,11 +17,13 @@ type Delivery = {
 export type InventoryReport = {
   statuses: string[]; regions: string[]; countries: string[]; assetTypes: string[];
   brands: string[]; columns: string[]; threshold: number;
+  modelFilters?: Record<string, string[]>;
 };
 type Settings = { revision: number; delivery: Delivery; report: InventoryReport };
 type InventoryOptions = {
   geography: Array<{region: string; country: string; location: string}>;
   brands: string[]; assetTypes: string[];
+  modelsByBrand: Record<string, string[]>;
 };
 
 function object(input: unknown) {
@@ -91,25 +94,33 @@ function validatedReport(input: unknown, options: InventoryOptions): InventoryRe
   const data = object(input);
   const standardRegions = ["APAC", "EMEA", "N-America", "L-America"];
   const regions = selection(data.regions, [...standardRegions, ...options.geography.map(row => row.region)], "regions");
+  const brands = selection(data.brands, options.brands, "brands");
+  const modelFilters = Object.entries(data.modelFilters === undefined ? {} : object(data.modelFilters))
+    .map(([brand, models]) => {
+      if (!brands.includes(brand)) throw new PublicError("Choose models only for selected brands.");
+      return [brand, selection(models, options.modelsByBrand[brand], `models for ${brand}`, true)] as const;
+    });
   return {
     statuses: selection(data.statuses, statuses, "asset statuses"),
     regions,
     countries: selection(data.countries, options.geography.filter(row => regions.includes(row.region)).map(row => row.country), "countries in the selected regions"),
     assetTypes: selection(data.assetTypes, options.assetTypes, "asset types"),
-    brands: selection(data.brands, options.brands, "brands"),
+    brands,
+    ...(modelFilters.length ? { modelFilters: Object.fromEntries(modelFilters) } : {}),
     columns: selection(data.columns, columns, "workbook columns", true),
     threshold: integer(data.threshold, 0, 1000000, "Low stock threshold"),
   };
 }
 
-function validatedDelivery(input: unknown, allowedEmails: string[]): Delivery {
+function validatedDelivery(input: unknown, allowedEmails: string[], previousEmails: string[]): Delivery {
   const data = object(input);
   if (typeof data.enabled !== "boolean") throw new PublicError("Choose whether to enable email delivery.");
   const frequency = frequencies.find(value => value === data.frequency);
   if (!frequency) throw new PublicError("Choose a delivery frequency.");
   if (typeof data.time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(data.time)) throw new PublicError("Choose a valid send time.");
   if (Array.isArray(data.recipients) && data.recipients.length > 25) throw new PublicError("Choose up to 25 report recipients.");
-  const recipients = selection(data.recipients, allowedEmails, "report recipients in this organisation", !data.enabled);
+  const allowed = data.enabled ? allowedEmails : [...allowedEmails, ...previousEmails];
+  const recipients = selection(data.recipients, allowed, "report recipients in this organisation", !data.enabled);
   return {
     enabled: data.enabled, recipients, frequency, time: data.time, timezone: timezone(data.timezone),
     weekday: integer(data.weekday, 1, 7, "Weekday"),
@@ -147,7 +158,7 @@ export function updateInventoryReportSettings(companyId: string, userId: string,
     if (editsDelivery === Object.hasOwn(payload, "report")) throw new PublicError("Save either delivery settings or report options.");
     const report = editsDelivery ? current.report : validatedReport(payload.report, options);
     const emails = eligibleInventoryRecipients(db, companyId, report).map((row: {email: string}) => row.email);
-    const delivery = editsDelivery ? validatedDelivery(payload.delivery, emails) : current.delivery;
+    const delivery = editsDelivery ? validatedDelivery(payload.delivery, emails, current.delivery.recipients) : current.delivery;
     if (!editsDelivery && delivery.recipients.some(email => !emails.includes(email))) {
       throw new PublicError("Remove recipients who lack access to the selected report columns in Organisation Settings before saving.");
     }
@@ -157,8 +168,9 @@ export function updateInventoryReportSettings(companyId: string, userId: string,
       insert into scheduled_inventory_reports (company_id, revision, delivery_json, report_json, updated_at)
       values (?, ?, ?, ?, ?)
       on conflict(company_id) do update set revision = excluded.revision, delivery_json = excluded.delivery_json,
-        report_json = excluded.report_json, updated_at = excluded.updated_at
-    `).run(companyId, current.revision + 1, JSON.stringify(delivery), JSON.stringify(report), stamp);
+        report_json = excluded.report_json,
+        updated_at = case when ? then excluded.updated_at else scheduled_inventory_reports.updated_at end
+    `).run(companyId, current.revision + 1, JSON.stringify(delivery), JSON.stringify(report), stamp, Number(editsDelivery));
     const deliveryAudit = ({recipients, ...rest}: Delivery) => ({ ...rest, recipientCount: recipients.length });
     db.prepare(`
       insert into asset_audit_logs
@@ -175,4 +187,50 @@ export function inventoryReportDraft(companyId: string, input: unknown) {
   migrateAssetManagementSchema();
   const db = getDb();
   return validatedReport(input, reportOptions(db, companyId));
+}
+
+export async function emailInventoryReport(companyId: string, userId: string, input: Record<string, unknown>) {
+  const requestId = input.requestId;
+  if (typeof requestId !== "string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(requestId)) {
+    throw new PublicError("Invalid email request.");
+  }
+  const to = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
+  const { settings, options } = inventoryReportSettings(companyId);
+  if (settings.revision !== input.revision) throw new PublicError("Report settings changed. Reload before sending.", 409);
+  const report = validatedReport(settings.report, options);
+  const db = getDb();
+  function checkRecipient() {
+    if (!eligibleInventoryRecipients(db, companyId, report).some((row: {email: string}) => row.email === to)) {
+      throw new PublicError("Choose a verified organisation user with access to this report.");
+    }
+  }
+  checkRecipient();
+  const content = await inventoryWorkbookBuffer(buildInventoryWorkbook(db, companyId, report));
+  const stamp = new Date().toISOString();
+  const audit = db.prepare(`
+    insert into asset_audit_logs (id, company_id, actor_user_id, action, entity_type, entity_id, new_values, created_at)
+    values (?, ?, ?, ?, 'scheduled_inventory_report', ?, ?, ?) on conflict(id) do nothing
+  `);
+  const id = "inventory_email_" + companyId + "_" + userId + "_" + requestId.toLowerCase();
+  const details = JSON.stringify({ revision: settings.revision, requestId });
+  db.transaction(() => {
+    const current = db.prepare("select revision from scheduled_inventory_reports where company_id=?").get(companyId) as {revision: number} | undefined;
+    if ((current?.revision ?? 0) !== settings.revision) throw new PublicError("Report settings changed. Reload before sending.", 409);
+    checkRecipient();
+    if (!audit.run(id, companyId, userId, "request_inventory_email", companyId, details, stamp).changes) {
+      throw new PublicError("This send request was already submitted. Check delivery before trying again.", 409);
+    }
+  }).immediate();
+
+  try {
+    await sendInventoryReport(db, inventoryMessage(companyId, to, report, content, stamp.slice(0, 10)));
+  } catch {
+    audit.run(randomId("asset_audit"), companyId, userId, "inventory_email_unconfirmed", companyId, details, new Date().toISOString());
+    throw new PublicError("Delivery could not be confirmed. Review the mail settings.", 502);
+  }
+  try {
+    audit.run(randomId("asset_audit"), companyId, userId, "send_inventory_email", companyId, details, new Date().toISOString());
+  } catch {
+    throw new PublicError("The mail service accepted the report, but its delivery log could not be saved.", 502);
+  }
 }

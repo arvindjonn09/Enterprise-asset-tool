@@ -1,0 +1,68 @@
+.outlook-email-backdrop {
+  align-items: center;
+  background: rgba(1, 5, 12, .78);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  padding: 16px;
+  position: fixed;
+  z-index: 120;
+}
+
+.outlook-email-dialog {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  color: var(--text);
+  display: grid;
+  gap: 14px;
+  max-height: calc(100dvh - 32px);
+  max-width: 620px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+  width: 100%;
+}
+
+.outlook-email-dialog header,
+.outlook-email-dialog footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.outlook-email-dialog h2 { font-size: 20px; margin: 0; }
+.outlook-email-dialog p { color: var(--muted); margin: 0; }
+.outlook-email-fields { display: grid; gap: 10px; }
+.outlook-email-field { align-items: end; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) auto; }
+.outlook-email-field label, .outlook-email-choice { display: grid; gap: 4px; font-weight: 600; }
+.outlook-email-field input, .outlook-email-field textarea, .outlook-email-choice select {
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font: inherit;
+  font-weight: 400;
+  min-height: 44px;
+  min-width: 0;
+  padding: 8px;
+  width: 100%;
+}
+.outlook-email-field textarea { resize: vertical; }
+.outlook-email-dialog button, .outlook-email-dialog footer a {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  display: inline-flex;
+  gap: 6px;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 10px;
+  text-decoration: none;
+}
+.outlook-email-dialog footer span { color: var(--muted); }
+.outlook-email-dialog footer { flex-wrap: wrap; }
+@media (max-width: 599px) {
+  .outlook-email-backdrop { padding: 8px; }
+  .outlook-email-dialog { max-height: calc(100dvh - 16px); padding: 12px; }
+  .outlook-email-dialog footer { align-items: stretch; flex-direction: column; }
+  .outlook-email-dialog input, .outlook-email-dialog select, .outlook-email-dialog textarea { font-size: 16px; }
+}

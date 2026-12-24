@@ -54,3 +54,7 @@
 .help-feedback { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.4fr); gap: 24px; align-items: start; }
 @media(max-width:1000px) { .help-main { padding: 22px 20px 100px; } .help-feedback { grid-template-columns: 1fr; } }
 @media(max-width:600px) { .help-main { padding: 20px 14px 100px; } .help-header h1 { font-size: 24px; } .help-card { padding: 16px; } .help-upload { grid-template-columns: minmax(0,1fr); } .help-preview iframe { height: 420px; } .help-tabs { gap: 6px; } .help-tabs button { flex: 1 1 42%; } }
+.web-app-install { margin-bottom: 16px; scroll-margin-top: 16px; }
+.web-app-install h2 { font-size: 16px; margin: 0; }
+[data-app-mode='native'] .web-app-install,
+[data-app-mode='standalone'] .web-app-install { display: none; }

@@ -1,3 +1,7 @@
+import { migrateAssignmentLocations } from "@/core/database/migrations/assignment-locations";
+import { activityExportLimit, type ActivityFilters } from "./activity-filters";
+import { activityPage } from "./activity";
+import { sydneyDate, warrantyDue } from "@/components/dashboard/warranty-summary";
 import "server-only";
 import { returnLocationDetails, storeReturnLocation } from "./return-locations";
 import { migrateOffboarding } from "../offboarding/offboarding-core.mjs";
@@ -9,8 +13,11 @@ import { getDb, listTaxonomy, randomId } from "@/lib/database/assets-db";
 import { roleHasPermission } from "@/lib/auth/permissions";
 import { PublicError } from "@/lib/http/http-errors";
 import {
+  assetSerialRequired,
   assetTypeRequiresSpecs,
+  assetUsesAdapterSerial,
 } from "@/lib/assets/asset-specs";
+import { canMoveDecommissionedToRetired, decommissionRetirementDeadline } from "./asset-status";
 import {
   sendDispatchEmail,
   sendDispatchRequestEmail,
@@ -26,6 +33,9 @@ import { migrateScheduledInventoryReport } from "@/core/database/migrations/sche
 import { assetImportCatalog, validateAssetImportChoices } from "./asset-import-catalog";
 import { checkAssetImportAssignment, findAssetForImport, findEmployeeForAssetImport, isAssetImportInStock } from "./asset-import-assignment";
 import { planAssetImportUpdate } from "./asset-import-update";
+import { assetModelCategories, assetModelKey, inferAssetModelCategory, modelNameError } from "./asset-model-name";
+import { assetModelIsReferenced, listAssetModelCatalogue, modelCategoryColumns, modelCategorySql } from "./asset-model-catalogue";
+import { migrateAssetModelCategory } from "@/core/database/migrations/asset-model-category";
 import { importAssetTypes } from "./import-templates";
 import { assetUsesPlace, assetWarnings, fixedAssetTag, mapDesktopRegister, parseDisks, registeredAssetModelCheck, storageLabel, validateDisks, yearsOld, type AssetWarning, type StorageDisk } from "./desktop-register";
 
@@ -171,13 +181,16 @@ function addRevisionTriggers(database: ReturnType<typeof getDb>, tables: string[
 // Additive, idempotent changes added after schema version 10. They run on every start, including when the
 // stored version is already current, so existing databases (the live one) receive them without a version bump.
 function migrateLatestAdditions(database: ReturnType<typeof getDb>) {
+  ensureColumn("asset_dispatch_items", "reused_assignment", "alter table asset_dispatch_items add column reused_assignment integer not null default 0");
   migrateHandoverRequests(database);
   migrateScheduledInventoryReport(database);
+  migrateAssignmentLocations(database);
   addRevisionTriggers(database, ["asset_handover_requests", "asset_handover_items", "asset_handover_events"]);
   // HR export fields kept as received from the employee bulk import.
   for (const column of ["company_code", "work_location_code", "corp_state", "corp_country"])
     ensureColumn("asset_employees", column, `alter table asset_employees add column ${column} text`);
   migrateRepairCurrency(database);
+  migrateAssetModelCategory(database);
 }
 
 export function migrateAssetManagementSchema() {
@@ -693,7 +706,8 @@ export function migrateAssetManagementSchema() {
       when 'High' then 'Damaged'
       else health end;
 
-    update company_reference_items as models set parent_name = coalesce(
+    -- Leave a legacy model unbranded if its inferred brand already has that model.
+    update or ignore company_reference_items as models set parent_name = coalesce(
       (select brands.name from company_reference_items brands
         where brands.company_id = models.company_id and brands.type = 'brand' and lower(brands.name) = lower(
           (select assets.brand from assets where assets.company_id = models.company_id and lower(assets.model) = lower(models.name) and assets.brand is not null limit 1)
@@ -934,7 +948,13 @@ export function assetPermissions(actor: SessionUser) {
   };
 }
 
-export function getAssetManagement(actor: SessionUser) {
+export function getActivityPage(actor: SessionUser, query: string, page: number, auditOnly: boolean, filters: ActivityFilters, download: boolean) {
+  const companyId = requireCompany(actor);
+  migrateAssetManagementSchema();
+  return activityPage(getDb(), companyId, assetPermissions(actor).canAudit, query, page, download ? activityExportLimit : 25, auditOnly, filters, listTaxonomy(actor).locationHierarchy);
+}
+
+export function getAssetManagement(actor: SessionUser, includeModelCatalogue = false) {
   migrateAssetManagementSchema();
   const companyId = requireCompany(actor);
   const database = getDb();
@@ -1062,6 +1082,8 @@ export function getAssetManagement(actor: SessionUser) {
       `
     select allocations.id, allocations.employee_id as employeeId, employees.employee_id as employeeNumber,
       employees.full_name as employeeName, allocations.asset_id as assetId, assets.name as assetTag,
+      assets.type as assetType, coalesce(assets.brand, '') as brand, coalesce(assets.model, '') as model,
+      upper(coalesce(assets.serial_number, '')) as serialNumber,
       allocations.assigned_at as assignedAt, coalesce(allocations.expected_return_at, '') as expectedReturnAt,
       allocations.condition_at_assignment as conditionAtAssignment, coalesce(allocations.accessories_issued, '') as accessoriesIssued,
       coalesce(allocations.handover_notes, '') as handoverNotes, coalesce(allocations.returned_at, '') as returnedAt,
@@ -1128,130 +1150,15 @@ export function getAssetManagement(actor: SessionUser) {
   `,
     )
     .all(companyId) as Array<Record<string, string | number>>;
-  const lifecycleActivityLog = database
-    .prepare(
-      `
-    select * from (
-      select allocations.id || ':assigned' as id, 'Assigned' as action, assets.name as assetTag, assets.type as assetType,
-        employees.full_name as employeeName, coalesce(users.first_name || ' ' || users.last_name, 'Unknown user') as actorName,
-        allocations.created_at as occurredAt, coalesce(assets.location, '') as location, 'Assigned' as result,
-        coalesce(allocations.handover_notes, '') as notes
-      from asset_allocations allocations
-      join assets on assets.id = allocations.asset_id and assets.company_id = allocations.company_id
-      join asset_employees employees on employees.id = allocations.employee_id and employees.company_id = allocations.company_id
-      left join users on users.id = allocations.assigned_by
-      where allocations.company_id = ?
-      union all
-      select allocations.id || ':returned', 'Returned', assets.name, assets.type, employees.full_name,
-        coalesce(users.first_name || ' ' || users.last_name, 'Unknown user'), allocations.updated_at,
-        coalesce(allocations.returned_location, assets.location, ''), coalesce(allocations.resulting_status, 'Available'),
-        coalesce(allocations.return_notes, '')
-      from asset_allocations allocations
-      join assets on assets.id = allocations.asset_id and assets.company_id = allocations.company_id
-      join asset_employees employees on employees.id = allocations.employee_id and employees.company_id = allocations.company_id
-      left join users on users.id = allocations.received_by
-      where allocations.company_id = ? and allocations.returned_at is not null
-      union all
-      select decommissions.id || ':decommissioned', 'Decommissioned', assets.name, assets.type,
-        coalesce(decommissions.recipient_name, ''), coalesce(users.first_name || ' ' || users.last_name, 'Unknown user'),
-        decommissions.created_at, coalesce(assets.location, ''), decommissions.outcome, decommissions.details
-      from asset_decommissions decommissions
-      join assets on assets.id = decommissions.asset_id and assets.company_id = decommissions.company_id
-      left join users on users.id = decommissions.created_by
-      where decommissions.company_id = ?
-    ) order by datetime(occurredAt) desc limit 200
-  `,
-    )
-    .all(companyId, companyId, companyId) as Array<Record<string, string>>;
-  const auditActivityLog = assetPermissions(actor).canAudit
-    ? database
-        .prepare(
-          `
-    select logs.id, logs.action, logs.entity_type as entityType, logs.entity_id as entityId,
-      logs.previous_values as previousValues, logs.new_values as newValues,
-      coalesce(users.first_name || ' ' || users.last_name, 'Unknown user') as actorName,
-      logs.created_at as occurredAt, assets.name as assetTag, assets.type as assetType,
-      coalesce(assets.location, '') as location
-    from asset_audit_logs logs
-    left join users on users.id = logs.actor_user_id
-    left join assets on logs.entity_type = 'asset' and assets.id = logs.entity_id and assets.company_id = logs.company_id
-    where logs.company_id = ? and logs.action not in ('asset_assigned', 'asset_returned', 'asset_decommissioned')
-    order by datetime(logs.created_at) desc limit 200
-  `,
-        )
-        .all(companyId) as Array<Record<string, unknown>>
-    : [];
-  const assetFields: Array<[string, string[]]> = [
-    ["Asset tag", ["assetTag", "name"]],
-    ["Asset type", ["assetType", "type"]],
-    ["Brand", ["brand"]],
-    ["Model", ["model"]],
-    ["Serial number", ["serialNumber", "serial_number"]],
-    ["Processor", ["processor"]],
-    ["RAM", ["ram"]],
-    ["Storage", ["ssd"]],
-    ["Storage disks", ["storage_disks"]],
-    ["Storage known", ["storage_known"]],
-    ["Status", ["status"]],
-    ["Condition", ["condition", "health"]],
-    ["Location", ["location"]],
-    ["Asset owner", ["assetOwner", "owner"]],
-    ["Place", ["place"]],
-    ["Description", ["description", "detail"]],
-  ];
-  const readAuditValues = (value: unknown): Record<string, unknown> => {
-    if (typeof value !== "string") return {};
-    try {
-      const parsed: unknown = JSON.parse(value);
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-        ? parsed as Record<string, unknown>
-        : {};
-    } catch {
-      return {};
-    }
-  };
-  const auditActivities = auditActivityLog.map((event) => {
-    const previous = readAuditValues(event.previousValues);
-    const next = readAuditValues(event.newValues);
-    const changedFields = String(event.action) === "asset_updated"
-      ? assetFields.flatMap(([label, keys]) => {
-          const after = keys.find((key) => key in next);
-          if (!after) return [];
-          const before = keys.find((key) => key in previous);
-          return JSON.stringify(before ? previous[before] : undefined) !== JSON.stringify(after ? next[after] : undefined)
-            ? [label]
-            : [];
-        })
-      : [];
-    const action = String(event.action || "activity");
-    const recordName = String(next.fullName || previous.fullName || next.name || previous.name || next.title || previous.title || "").trim();
-    const entityType = String(event.entityType || "record");
-    return {
-      id: String(event.id),
-      action: action.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()),
-      // Employee events name the person in the Employee column; repeating it here read as "employee: X · X".
-      assetTag: String(event.assetTag || (entityType === "employee"
-        ? "Employee record"
-        : [entityType.replace(/_/g, " ").replace(/^\w/, (letter) => letter.toUpperCase()), recordName].filter(Boolean).join(": "))),
-      assetType: String(event.assetType || ""),
-      employeeName: entityType === "employee" ? recordName : "",
-      actorName: String(event.actorName || "Unknown user"),
-      occurredAt: String(event.occurredAt || ""),
-      location: String(event.location || ""),
-      result: "",
-      notes: changedFields.length ? `Changed: ${changedFields.join(", ")}` : "",
-    };
-  });
-  const activityLog = [...lifecycleActivityLog, ...auditActivities]
-    .sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt))
-    .slice(0, 200);
+  const activityLog = activityPage(database, companyId, assetPermissions(actor).canAudit, "", 1, 200).rows.map(({ id, action, assetTag, assetType, employeeName, actorName, occurredAt, location, result, notes }) =>
+    ({ id, action, assetTag, assetType, employeeName, actorName, occurredAt, location, result, notes }));
   const auditLog = assetPermissions(actor).canAudit
     ? database
         .prepare(
           `
     select logs.id, logs.action, logs.entity_type as entityType, logs.entity_id as entityId,
       coalesce(users.first_name || ' ' || users.last_name, 'Unknown user') as actorName, logs.created_at as createdAt
-    from asset_audit_logs logs left join users on users.id = logs.actor_user_id
+    from asset_audit_logs logs left join users on users.id = logs.actor_user_id and users.company_id = logs.company_id
     where logs.company_id = ? order by datetime(logs.created_at) desc limit 100
   `,
         )
@@ -1259,7 +1166,7 @@ export function getAssetManagement(actor: SessionUser) {
     : [];
   const activeAllocations = allocations.filter((item) => !item.returnedAt);
   const now = Date.now();
-  const soon = now + 90 * 24 * 60 * 60 * 1000;
+  const today = sydneyDate(new Date(now));
   return {
     assets,
     employees,
@@ -1272,7 +1179,9 @@ export function getAssetManagement(actor: SessionUser) {
     repairHistory,
     activityLog,
     auditLog,
-    referenceData: { ...listTaxonomy(actor), locationDetails: database.prepare("select location,address,link,facilities_email as facilitiesEmail,is_draft as isDraft from asset_return_locations where company_id=?").all(companyId) },
+    referenceData: { ...listTaxonomy(actor),
+      ...(includeModelCatalogue ? { modelCatalogue: listAssetModelCatalogue(database, companyId) } : {}),
+      locationDetails: database.prepare("select location,address,link,facilities_email as facilitiesEmail,is_draft as isDraft from asset_return_locations where company_id=?").all(companyId) },
     permissions: assetPermissions(actor),
     metrics: {
       total: assets.length,
@@ -1288,12 +1197,7 @@ export function getAssetManagement(actor: SessionUser) {
           item.expectedReturnAt &&
           new Date(item.expectedReturnAt).getTime() < now,
       ).length,
-      expiringWarranties: assets.filter(
-        (item) =>
-          item.warrantyEndDate &&
-          new Date(item.warrantyEndDate).getTime() >= now &&
-          new Date(item.warrantyEndDate).getTime() <= soon,
-      ).length,
+      expiringWarranties: assets.filter(item => warrantyDue(item, today)).length,
     },
   };
 }
@@ -1377,18 +1281,6 @@ export function saveManagedAsset(
   const pendingWarnings: AssetWarning[] = [];
   const placeInput = assetUsesPlace(assetType) ? clean(input.place) : "";
   if (placeInput && !["Instock", "Office", "Home"].includes(placeInput)) throw new AssetManagementError("Choose Instock, Office or Home as Place.");
-  const modelReference = model
-    ? (database
-        .prepare(
-          `select parent_name as brand from company_reference_items where company_id = ? and type = 'model' and name = ? collate nocase`,
-        )
-        .get(companyId, model) as { brand: string | null } | undefined)
-    : undefined;
-  if (
-    modelReference?.brand &&
-    modelReference.brand.toLowerCase() !== brand.toLowerCase()
-  )
-    throw new AssetManagementError("Choose a model belonging to the selected brand.");
   return database.transaction(() => {
     const requestedId = clean(input.id);
     const existing = requestedId
@@ -1398,12 +1290,24 @@ export function saveManagedAsset(
       : undefined;
     if (requestedId && !existing)
       throw new AssetManagementNotFoundError("Asset not found.");
+    if (assetSerialRequired(assetType) && !serialNumber &&
+      (!existing || !assetSerialRequired(String(existing.type)) || existing.serial_number))
+      throw new AssetManagementError("Manufacturer serial number is required for monitors.");
     const storedPlace = assetUsesPlace(assetType) ? placeInput : String(existing?.place || "");
     const assetOwnerName = assetOwnerReference?.name ?? (assetOwnerInput && assetOwnerInput.toLowerCase() === String(existing?.asset_owner || '').toLowerCase() ? String(existing?.asset_owner) : null);
     if (assetOwnerInput && !assetOwnerName && !ownerPending) throw new AssetManagementError("Choose an asset owner from Organisation Lists.");
-    if (model && !modelReference && (!existing || String(existing.model).toLowerCase() !== model.toLowerCase() || String(existing.brand).toLowerCase() !== brand.toLowerCase())) {
-      if (!laptopImport || existing) throw new AssetManagementError("Add this brand and model in Administration before registering the asset.");
-      pendingWarnings.push({field:"model", message:`Brand/model "${brand} ${model}" is not registered in Administration.`});
+    if (model && (!existing || assetModelKey(clean(existing.model)) !== assetModelKey(model) || assetModelKey(clean(existing.brand)) !== assetModelKey(brand))) {
+      const reference = database.prepare(`select
+        max(lower(trim(coalesce(parent_name, ''))) in ('', lower(trim(?)))) as matchesBrand
+        from company_reference_items
+        where company_id = ? and type = 'model' and lower(trim(name)) = lower(trim(?))`
+      ).get(brand, companyId, model) as { matchesBrand: 0 | 1 | null };
+      if (reference.matchesBrand === 0)
+        throw new AssetManagementError("Choose a model belonging to the selected brand.");
+      if (reference.matchesBrand === null) {
+        if (!laptopImport || existing) throw new AssetManagementError("Add this brand and model in Administration before registering the asset.");
+        pendingWarnings.push({field:"model", message:`Brand/model "${brand} ${model}" is not registered in Administration.`});
+      }
     }
     if (location && !database.prepare("select 1 from company_reference_items where company_id=? and type='location' and name=? collate nocase").get(companyId,location) && (!existing || String(existing.location).toLowerCase() !== location.toLowerCase()))
       throw new AssetManagementError("Add this location in Administration before registering or moving the asset.");
@@ -1447,8 +1351,11 @@ export function saveManagedAsset(
     const retiring = status === "Retired" && existing?.status !== "Retired";
     if (retiring && !permissions.canDecommission)
       throw new AssetManagementError("Allocation permission is required to retire assets.");
-    if (retiring && existing && existing.status !== "Available")
-      throw new AssetManagementError("Only unassigned Instock devices can be retired.");
+    const reversingDecommission = retiring && canMoveDecommissionedToRetired(existing?.status);
+    if (retiring && existing && existing.status !== "Available" && !reversingDecommission)
+      throw new AssetManagementError(existing.status === "Decommissioned"
+        ? `Decommissioned assets can move to Retired through ${decommissionRetirementDeadline}.`
+        : "Only unassigned Instock devices can be retired.");
     if (!existing && !editableAssetStatuses.has(status as AssetStatus) && !retiring)
       throw new AssetManagementError(
         "New assets must use an operational status. Assignment and decommissioning use their dedicated actions.",
@@ -1458,7 +1365,7 @@ export function saveManagedAsset(
       ["Assigned", "Retired", "Decommissioned", "Disposed"].includes(
         String(existing.status),
       ) &&
-      status !== existing.status
+      status !== existing.status && !reversingDecommission
     )
       throw new AssetManagementError(
         "Assignment and terminal statuses cannot be changed from asset editing.",
@@ -1554,6 +1461,7 @@ export function saveManagedAsset(
     const id = (existing?.id as string) || randomId("asset");
     const assetTag = barcode || (existing?.name as string) || (location && brand && serialNumber ? fixedAssetTag(location, brand, serialNumber) : nextSequentialAssetTag(database, companyId));
     const now = new Date().toISOString();
+    const adapterSerial = !existing && assetUsesAdapterSerial(assetType) && clean(input.adapterSerialNumber).replace(/[\r\n]+/g, " ");
     const values = {
       id,
       companyId,
@@ -1564,7 +1472,7 @@ export function saveManagedAsset(
       status,
       location,
       condition,
-      notes: [clean(input.notes), ...pendingWarnings.map(w => `Import note: ${w.message}`)].filter(Boolean).join("\n") || null,
+      notes: [clean(input.notes), adapterSerial && `Adapter serial number: ${adapterSerial}`, ...pendingWarnings.map(w => `Import note: ${w.message}`)].filter(Boolean).join("\n") || null,
       serialNumber,
       processor: processor || null,
       ram: ram || null,
@@ -2121,8 +2029,11 @@ export function importDesktopRegister(input: Record<string, unknown>, actor: Ses
   const seen = new Set<string>();
   const rollback = new Error("register-preview-rollback");
   const reference = (type: string, name: string, brand = "") => {
-    const current = database.prepare("select name,parent_name as parentName from company_reference_items where company_id=? and type=? and name=? collate nocase").get(companyId,type,name) as {name:string;parentName:string} | undefined;
-    if (type === "model" && current?.parentName?.toLowerCase() !== brand.toLowerCase() && current) throw new AssetManagementError(`Model ${name} is registered under a different brand.`);
+    const current = (type === "model"
+      ? database.prepare(`select name from company_reference_items where company_id=? and type='model'
+          and lower(trim(coalesce(parent_name, ''))) = lower(trim(?)) and lower(trim(name)) = lower(trim(?))`).get(companyId, brand, name)
+      : database.prepare("select name from company_reference_items where company_id=? and type=? and name=? collate nocase").get(companyId, type, name)
+    ) as { name: string } | undefined;
     if (!current) { saveReferenceItem({type,name,brand,isDraft:type === "location"},actor); references.push({type,name,action:"Create"}); }
     return current?.name || name;
   };
@@ -2219,9 +2130,9 @@ export function bulkImport(input: Record<string, unknown>, actor: SessionUser) {
   const run = database.transaction(() => {
     const catalog = kind === "assets" && !updateAssets ? assetImportCatalog(database, companyId) : null;
     const results: ImportResult[] = [];
-    const seen = new Set<string>();
+    const seen = new Map<string, number>();
     const assignmentKeys = new Set<string>();
-    const importedAssetIds = new Set<string>();
+    const importedAssetIds = new Map<string, number>();
     const supervisors: Array<{ id: string; name: string; result: number; currentId: string; currentName: string }> = [];
     const fileLocations = new Set<string>();
 
@@ -2248,18 +2159,19 @@ export function bulkImport(input: Record<string, unknown>, actor: SessionUser) {
               serialNumber && `serial:${serialNumber.toLowerCase()}`,
               barcode && `barcode:${barcode.toLowerCase()}`,
             ].filter(Boolean) as string[]);
-      if (keys.some((key) => seen.has(key))) {
+      const duplicateKey = keys.find((key) => seen.has(key));
+      if (duplicateKey) {
         const duplicateAssignment = Boolean(assignmentEmail) || keys.some(key => assignmentKeys.has(key));
         results.push({
           row: rowNumber,
           identifier: identifier || "—",
           action: updateAssets || duplicateAssignment ? "Error" : "Skipped",
-          message: updateAssets ? "Keep one update row per device. This serial number or barcode already appears in the spreadsheet."
+          message: updateAssets ? `Keep one update row per device. This serial number or barcode already appears on row ${seen.get(duplicateKey)}.`
             : duplicateAssignment ? "Keep one assignment row per device. This serial number or barcode already appears in the spreadsheet." : "Duplicate of an earlier spreadsheet row.",
         });
         return;
       }
-      keys.forEach((key) => seen.add(key));
+      keys.forEach((key) => seen.set(key, rowNumber));
       if (assignmentEmail) keys.forEach(key => assignmentKeys.add(key));
 
       try {
@@ -2336,7 +2248,7 @@ export function bulkImport(input: Record<string, unknown>, actor: SessionUser) {
             and coalesce(work_email,'') = ''`).get(companyId, id, fullName);
           if (clean(row.supervisorName)) supervisors.push({ id, name: clean(row.supervisorName), result: results.length,
             currentId: existing?.reportingManagerId || "", currentName: existing?.managerName || "" });
-          seen.add(employeeEmail);
+          seen.set(employeeEmail, rowNumber);
           results.push({
             row: rowNumber,
             identifier: employeeEmail,
@@ -2384,8 +2296,9 @@ export function bulkImport(input: Record<string, unknown>, actor: SessionUser) {
             if (!existing) throw new AssetManagementError("This serial number or barcode was not found in Assets.");
             if ((serialNumber && !bySerial) || (barcode && !byBarcode))
               throw new AssetManagementError("The serial number and barcode must both match the same existing asset when both are supplied.");
-            if (importedAssetIds.has(existing.id)) throw new AssetManagementError("Keep one update row per device. This device already appears in the spreadsheet.");
-            importedAssetIds.add(existing.id);
+            const firstRow = importedAssetIds.get(existing.id);
+            if (firstRow !== undefined) throw new AssetManagementError(`Keep one update row per device. This device already appears on row ${firstRow}.`);
+            importedAssetIds.set(existing.id, rowNumber);
             if (clean(row.assetType) && clean(row.assetType).toLowerCase() !== existing.assetType.toLowerCase())
               throw new AssetManagementError(`This device is registered as ${existing.assetType}. Choose the matching Asset Type.`);
             const plan = planAssetImportUpdate(database, companyId, existing.id, row, permissions.canAllocate);
@@ -2408,7 +2321,7 @@ export function bulkImport(input: Record<string, unknown>, actor: SessionUser) {
             if (retiring) throw new AssetManagementError("Choose Update existing assets to retire an existing device.");
             if (!employee) throw new AssetManagementError("This serial or barcode already exists. Enter an Employee Email to assign it, or edit the device in Assets.");
             if (importedAssetIds.has(existing.id)) throw new AssetManagementError("Keep one assignment row per device. This device already appears in the spreadsheet.");
-            importedAssetIds.add(existing.id);
+            importedAssetIds.set(existing.id, rowNumber);
             if ((serialNumber && !bySerial) || (barcode && !byBarcode))
               throw new AssetManagementError("The serial number and barcode must both match the same existing asset when both are supplied.");
             const assignment = checkAssetImportAssignment(database, companyId, existing, employee.id, clean(row.assetType), clean(row.status));
@@ -2438,7 +2351,7 @@ export function bulkImport(input: Record<string, unknown>, actor: SessionUser) {
             storageDisks: disks, storageKnown: row.storageKnown === true || clean(row.storageKnown).toLowerCase() === "true" }, actor,
             undefined, clean(row.assetType) === "Laptop");
           if (employee) assignAsset({ assetId, employeeId: employee.id }, actor);
-          importedAssetIds.add(assetId);
+          importedAssetIds.set(assetId, rowNumber);
           results.push({
             row: rowNumber,
             identifier,
@@ -2876,6 +2789,30 @@ function dispatchAssetIds(input: Record<string, unknown>) {
   return Array.isArray(input.assetIds) ? [...new Set(input.assetIds.map(clean).filter(Boolean))] : [];
 }
 
+function addDispatchDevices(database: ReturnType<typeof getDb>, companyId: string, dispatchId: string,
+  employeeId: string, location: string, assetIds: string[], actorId: string, now: string) {
+  const eligible = database.prepare(`select a.health, active.id as allocationId from assets a
+    left join asset_allocations active on active.company_id=a.company_id and active.asset_id=a.id and active.returned_at is null
+    where a.company_id=? and a.id=? and lower(a.location)=lower(?) and
+      ((a.status='Available' and active.id is null) or
+       (a.status='Assigned' and active.employee_id=? and not exists
+        (select 1 from asset_dispatch_items item where item.company_id=a.company_id and item.allocation_id=active.id)))`);
+  for (const assetId of assetIds) {
+    const asset = eligible.get(companyId, assetId, location, employeeId) as {health:string; allocationId:string|null} | undefined;
+    if (!asset) throw new AssetManagementError("Choose an in-stock device or an unshipped device assigned to this employee at the source location.");
+    const allocationId = asset.allocationId ?? randomId("allocation");
+    if (!asset.allocationId) {
+      database.prepare(`insert into asset_allocations
+        (id,company_id,employee_id,asset_id,assigned_at,condition_at_assignment,handover_notes,assigned_by,created_at,updated_at)
+        values (?,?,?,?,?,?,?,?,?,?)`).run(allocationId,companyId,employeeId,assetId,now.slice(0,10),asset.health,
+          `Allocated for dispatch request ${dispatchId}`,actorId,now,now);
+      database.prepare("update assets set updated_by=? where id=? and company_id=?").run(actorId,assetId,companyId);
+    }
+    database.prepare(`insert into asset_dispatch_items (dispatch_id,company_id,allocation_id,asset_id,reused_assignment)
+      values (?,?,?,?,?)`).run(dispatchId,companyId,allocationId,assetId,asset.allocationId ? 1 : 0);
+  }
+}
+
 export function createDispatchRequest(
   input: Record<string, unknown>,
   actor: SessionUser,
@@ -2906,9 +2843,6 @@ export function createDispatchRequest(
     throw new AssetManagementError("Only an active employee can receive a dispatch.");
   if (!database.prepare("select 1 from company_reference_items where company_id=? and type='location' and lower(name)=lower(?)").get(companyId, sourceLocation))
     throw new AssetManagementError("Choose a valid organisation location.");
-  const assets = assetIds.map((assetId) => database.prepare(`select id,name,health from assets
-    where id=? and company_id=? and status='Available' and lower(coalesce(location,''))=lower(?)`).get(assetId, companyId, sourceLocation) as { id: string; name: string; health: string } | undefined);
-  if (assets.some((asset) => !asset)) throw new AssetManagementError("Every selected device must still be available at the source location.");
   const dispatchId = randomId("dispatch");
   const now = new Date().toISOString();
   return database.transaction(() => {
@@ -2920,19 +2854,7 @@ export function createDispatchRequest(
       values (?,?,?,'pending',?,?,?,?,?,?,?,'pending','','','','','', 'pending',?,?,?,?)`)
       .run(dispatchId,companyId,employeeId,sourceLocation,shippingAddress,manager.id,manager.fullName,manager.email,
         dispatchTeamEmail,now,actor.id,actor.id,now,now);
-    const insertAllocation = database.prepare(`insert into asset_allocations
-      (id,company_id,employee_id,asset_id,assigned_at,condition_at_assignment,handover_notes,assigned_by,created_at,updated_at)
-      values (?,?,?,?,?,?,?,?,?,?)`);
-    const insertItem = database.prepare(
-      "insert into asset_dispatch_items (dispatch_id, company_id, allocation_id, asset_id) values (?, ?, ?, ?)",
-    );
-    for (const asset of assets) {
-      const allocationId = randomId("allocation");
-      insertAllocation.run(allocationId,companyId,employeeId,asset!.id,now.slice(0,10),asset!.health,
-        `Allocated for dispatch request ${dispatchId}`,actor.id,now,now);
-      database.prepare("update assets set updated_by=? where id=? and company_id=?").run(actor.id,asset!.id,companyId);
-      insertItem.run(dispatchId,companyId,allocationId,asset!.id);
-    }
+    addDispatchDevices(database, companyId, dispatchId, employeeId, sourceLocation, assetIds, actor.id, now);
     audit(actor,"dispatch_requested","dispatch",dispatchId,null,{employeeId,sourceLocation,shippingAddress,managerId: manager.id,dispatchTeamEmail,assetIds});
     return { id: dispatchId, version: 1 };
   })();
@@ -2954,32 +2876,23 @@ export function updateDispatchRequest(input: Record<string, unknown>, actor: Ses
   if (dispatch.status!=="pending") throw new AssetManagementError("Only pending dispatch requests can be edited.");
   if (!Number.isInteger(expectedVersion) || Number(dispatch.version)!==expectedVersion) throw new AssetManagementConflictError({id,version:dispatch.version});
   const now=new Date().toISOString();
-  const current=database.prepare(`select items.asset_id as assetId,items.allocation_id as allocationId from asset_dispatch_items items
-    where items.dispatch_id=? and items.company_id=?`).all(id,companyId) as Array<{assetId:string;allocationId:string}>;
+  const current=database.prepare(`select items.asset_id as assetId,items.allocation_id as allocationId, items.reused_assignment as reusedAssignment from asset_dispatch_items items
+    where items.dispatch_id=? and items.company_id=?`).all(id,companyId) as Array<{assetId:string;allocationId:string;reusedAssignment:number}>;
   const keep=new Set(assetIds), existing=new Set(current.map((item)=>item.assetId));
-  const additions=assetIds.filter((assetId)=>!existing.has(assetId)).map((assetId)=>database.prepare(`select id,name,health from assets
-    where id=? and company_id=? and status='Available' and lower(coalesce(location,''))=lower(?)`).get(assetId,companyId,dispatch.source_location) as {id:string;name:string;health:string}|undefined);
-  if (additions.some((asset)=>!asset)) throw new AssetManagementError("Every added device must still be available at the source location.");
+  const additions = assetIds.filter(assetId => !existing.has(assetId));
   return database.transaction(()=>{
     const manager = dispatchManager(database, actor, input, String(dispatch.employee_id));
     for (const item of current.filter((item)=>!keep.has(item.assetId))) {
-      const returned = database.prepare(`update asset_allocations set returned_at=?,condition_at_return=condition_at_assignment,
-        return_notes='Removed from pending dispatch request',returned_location=?,received_by=?,resulting_status='Available',updated_at=?
-        where id=? and company_id=? and returned_at is null`).run(now.slice(0,10),dispatch.source_location,actor.id,now,item.allocationId,companyId);
-      if (returned.changes) database.prepare("update assets set status='Available',owner=null,updated_by=?,updated_at=? where id=? and company_id=?")
-        .run(actor.id,now,item.assetId,companyId);
+      if (!item.reusedAssignment) {
+        const returned = database.prepare(`update asset_allocations set returned_at=?,condition_at_return=condition_at_assignment,
+          return_notes='Removed from pending dispatch request',returned_location=?,received_by=?,resulting_status='Available',updated_at=?
+          where id=? and company_id=? and returned_at is null`).run(now.slice(0,10),dispatch.source_location,actor.id,now,item.allocationId,companyId);
+        if (returned.changes) database.prepare("update assets set status='Available',owner=null,updated_by=?,updated_at=? where id=? and company_id=?")
+          .run(actor.id,now,item.assetId,companyId);
+      }
       database.prepare("delete from asset_dispatch_items where dispatch_id=? and allocation_id=? and company_id=?").run(id,item.allocationId,companyId);
     }
-    for (const asset of additions) {
-      const allocationId=randomId("allocation");
-      database.prepare(`insert into asset_allocations
-        (id,company_id,employee_id,asset_id,assigned_at,condition_at_assignment,handover_notes,assigned_by,created_at,updated_at)
-        values (?,?,?,?,?,?,?,?,?,?)`).run(allocationId,companyId,dispatch.employee_id,asset!.id,now.slice(0,10),asset!.health,
-          `Allocated for dispatch request ${id}`,actor.id,now,now);
-      database.prepare("update assets set updated_by=? where id=? and company_id=?").run(actor.id,asset!.id,companyId);
-      database.prepare("insert into asset_dispatch_items (dispatch_id,company_id,allocation_id,asset_id) values (?,?,?,?)")
-        .run(id,companyId,allocationId,asset!.id);
-    }
+    addDispatchDevices(database, companyId, id, String(dispatch.employee_id), String(dispatch.source_location), additions, actor.id, now);
     const changed=database.prepare(`update asset_dispatches set shipping_address=?,reporting_manager_id=?,reporting_manager_name=?,reporting_manager_email=?,
       dispatch_team_email=?,request_notification_status='pending',request_notification_attempted_at=null,request_notification_sent_at=null,
       request_notification_error=null,updated_by=?,updated_at=?,version=version+1 where id=? and company_id=? and status='pending' and version=?`)
@@ -3008,9 +2921,13 @@ export function completeDispatch(input: Record<string, unknown>, actor: SessionU
   if (!courier) throw new AssetManagementError("Choose a courier for the source location.");
   const trackingUrl=courier.trackingUrlTemplate.replace("{trackingId}",encodeURIComponent(trackingId));
   const items=database.prepare(`select items.allocation_id as allocationId,assets.name as assetTag,employees.work_email as email,
-    allocations.employee_id as employeeId from asset_dispatch_items items join asset_allocations allocations on allocations.id=items.allocation_id
+    allocations.employee_id as employeeId, allocations.returned_at as returnedAt,
+    (exists(select 1 from asset_handover_items h where h.company_id=items.company_id and h.allocation_id=items.allocation_id) or
+     exists(select 1 from asset_handovers h where h.company_id=items.company_id and h.allocation_id=items.allocation_id)) as hasHandover
+    from asset_dispatch_items items join asset_allocations allocations on allocations.id=items.allocation_id
     join assets on assets.id=items.asset_id join asset_employees employees on employees.id=allocations.employee_id
-    where items.dispatch_id=? and items.company_id=? and allocations.returned_at is null`).all(id,companyId) as Array<{allocationId:string;assetTag:string;email:string|null;employeeId:string}>;
+    where items.dispatch_id=? and items.company_id=? `).all(id,companyId) as Array<{allocationId:string;assetTag:string;email:string|null;employeeId:string;returnedAt:string|null;hasHandover:number}>;
+  if (items.some(item => item.returnedAt)) throw new AssetManagementError("Remove returned devices from the pending request before completing dispatch.");
   if (!items.length) throw new AssetManagementError("A dispatch requires at least one active device allocation.");
   if (!items[0].email) throw new AssetManagementError("The employee must have a work email before the dispatch can be completed.");
   const now=new Date().toISOString();
@@ -3021,37 +2938,39 @@ export function completeDispatch(input: Record<string, unknown>, actor: SessionU
     if (!changed.changes) throw new AssetManagementConflictError({id});
     audit(actor,"dispatch_completed","dispatch",id,dispatch,{courierId:courier.id,trackingId,trackingUrl,dispatchedAt});
     // The caller issues one grouped handover for these allocations in the same transaction.
-    return {id,version:expectedVersion+1,employeeId:items[0].employeeId,allocationIds:items.map((item)=>item.allocationId),
+    return {id,version:expectedVersion+1,employeeId:items[0].employeeId,allocationIds:items.filter(item => !item.hasHandover).map((item)=>item.allocationId),
       location:String(dispatch.source_location),notes:`Dispatched by ${courier.name}, tracking ${trackingId}.`};
   })();
 }
 
-export async function notifyDispatchRequest(dispatchId: string, actor: SessionUser) {
+export async function notifyDispatchRequest(dispatchId: string, actor: SessionUser, draftOnly = false) {
   migrateAssetManagementSchema();
   const companyId=requireCompany(actor);
   if (!assetPermissions(actor).canAllocate) throw new AssetManagementError("You do not have permission to send dispatch emails.");
   const dispatch=dispatchNotification(dispatchId,actor);
   if (!dispatch.dispatchTeamEmail || !dispatch.managerEmail) throw new AssetManagementError("Dispatch team and reporting manager email addresses are required.");
+  const message = {
+    companyId: requireCompany(actor),to:dispatch.dispatchTeamEmail,cc:[dispatch.managerEmail],employeeName:dispatch.employeeName,
+    employeeId:dispatch.employeeNumber,employeeEmail:dispatch.employeeEmail,sourceLocation:dispatch.sourceLocation,
+    shippingAddress:dispatch.shippingAddress,managerName:dispatch.managerName,managerEmail:dispatch.managerEmail,
+    requestedBy:dispatch.requestedBy||actor.email,devices:dispatch.devices};
+  if (draftOnly) return { emailDrafts: [await sendDispatchRequestEmail(message, true)] };
   const attemptedAt=new Date().toISOString();
   try {
-    await sendDispatchRequestEmail({
-      companyId: requireCompany(actor),to:dispatch.dispatchTeamEmail,cc:[dispatch.managerEmail],employeeName:dispatch.employeeName,
-      employeeId:dispatch.employeeNumber,employeeEmail:dispatch.employeeEmail,sourceLocation:dispatch.sourceLocation,
-      shippingAddress:dispatch.shippingAddress,managerName:dispatch.managerName,managerEmail:dispatch.managerEmail,
-      requestedBy:dispatch.requestedBy||actor.email,devices:dispatch.devices});
+    await sendDispatchRequestEmail(message);
     getDb().prepare(`update asset_dispatches set request_notification_status='sent',request_notification_attempted_at=?,
       request_notification_sent_at=?,request_notification_error=null,updated_by=?,updated_at=? where id=? and company_id=?`)
       .run(attemptedAt,attemptedAt,actor.id,attemptedAt,dispatchId,companyId);
-    audit(actor,"dispatch_request_email_sent","dispatch",dispatchId,null,{attemptedAt}); return true;
+    audit(actor,"dispatch_request_email_sent","dispatch",dispatchId,null,{attemptedAt}); return { emailSent: true };
   } catch {
     getDb().prepare(`update asset_dispatches set request_notification_status='failed',request_notification_attempted_at=?,
       request_notification_error='Email could not be sent.',updated_by=?,updated_at=? where id=? and company_id=?`)
       .run(attemptedAt,actor.id,attemptedAt,dispatchId,companyId);
-    audit(actor,"dispatch_request_email_failed","dispatch",dispatchId,null,{attemptedAt}); return false;
+    audit(actor,"dispatch_request_email_failed","dispatch",dispatchId,null,{attemptedAt}); return { emailSent: false };
   }
 }
 
-export async function notifyDispatch(dispatchId: string, actor: SessionUser) {
+export async function notifyDispatch(dispatchId: string, actor: SessionUser, draftOnly = false) {
   migrateAssetManagementSchema();
   const companyId = requireCompany(actor);
   if (!assetPermissions(actor).canAllocate)
@@ -3062,20 +2981,22 @@ export async function notifyDispatch(dispatchId: string, actor: SessionUser) {
     throw new AssetManagementError(
       "The employee and reporting manager must both have work email addresses.",
     );
+  const message = {
+    companyId: requireCompany(actor),
+    to: dispatch.employeeEmail,
+    cc: [dispatch.managerEmail, dispatch.dispatchTeamEmail].filter(Boolean),
+    employeeName: dispatch.employeeName,
+    courierName: dispatch.courierName,
+    trackingId: dispatch.trackingId,
+    trackingUrl: dispatch.trackingUrl,
+    dispatchedAt: dispatch.dispatchedAt,
+    shippingAddress: dispatch.shippingAddress,
+    devices: dispatch.devices,
+  };
+  if (draftOnly) return { emailDrafts: [await sendDispatchEmail(message, true)] };
   const attemptedAt = new Date().toISOString();
   try {
-    await sendDispatchEmail({
-      companyId: requireCompany(actor),
-      to: dispatch.employeeEmail,
-      cc: [dispatch.managerEmail, dispatch.dispatchTeamEmail].filter(Boolean),
-      employeeName: dispatch.employeeName,
-      courierName: dispatch.courierName,
-      trackingId: dispatch.trackingId,
-      trackingUrl: dispatch.trackingUrl,
-      dispatchedAt: dispatch.dispatchedAt,
-      shippingAddress: dispatch.shippingAddress,
-      devices: dispatch.devices,
-    });
+    await sendDispatchEmail(message);
     getDb()
       .prepare(
         `update asset_dispatches set notification_status='sent', notification_attempted_at=?,
@@ -3084,7 +3005,7 @@ export async function notifyDispatch(dispatchId: string, actor: SessionUser) {
       )
       .run(attemptedAt, attemptedAt, actor.id, attemptedAt, dispatchId, companyId);
     audit(actor, "dispatch_email_sent", "dispatch", dispatchId, null, { attemptedAt });
-    return true;
+    return { emailSent: true };
   } catch {
     getDb()
       .prepare(
@@ -3094,7 +3015,7 @@ export async function notifyDispatch(dispatchId: string, actor: SessionUser) {
       )
       .run(attemptedAt, actor.id, attemptedAt, dispatchId, companyId);
     audit(actor, "dispatch_email_failed", "dispatch", dispatchId, null, { attemptedAt });
-    return false;
+    return { emailSent: false };
   }
 }
 
@@ -3127,13 +3048,39 @@ export function saveReferenceItem(
   const name = clean(input.name);
   if (!["department", "brand", "model", "location", "vendor", "vendor_employee", "asset_owner"].includes(type))
     throw new AssetManagementError("Choose a valid reference type.");
-  if (!name) throw new AssetManagementError("Name is required.");
+  const modelId = type === "model" ? clean(input.modelId) : "";
+  if (type === "model" && !modelId) {
+    const error = modelNameError(typeof input.name === "string" ? input.name : "");
+    if (error) throw new AssetManagementError(error);
+  }
+  if (!name && !modelId) throw new AssetManagementError("Name is required.");
   const database = getDb();
-  const parentName = type === "model"
+  let parentName = type === "model"
     ? clean(input.brand)
     : type === "vendor_employee"
       ? clean(input.location)
       : "";
+  const category = type === "model"
+    ? assetModelCategories.find(value => value === input.category)
+    : undefined;
+  if (type === "model" && input.category !== undefined && input.category !== "" && !category)
+    throw new AssetManagementError("Choose a valid model category.");
+  if (modelId) {
+    return database.transaction(() => {
+      const previous = database.prepare(`select ${modelCategorySql} as category from company_reference_items
+        where id=? and company_id=? and type='model'`).get(modelId, companyId) as { category: string | null } | undefined;
+      if (!previous) throw new AssetManagementNotFoundError("Asset model not found.");
+      if ((previous.category || "") !== input.previousCategory)
+        throw new AssetManagementError("This model category changed. Refresh the catalogue and try again.", 409);
+      database.prepare("update company_reference_items set model_category=?, model_device_type=?, version=version+1 where id=? and company_id=?")
+        .run(...modelCategoryColumns(category ?? null), modelId, companyId);
+      audit(actor, "reference_updated", type, modelId, previous, { category: category ?? null });
+      return { id: modelId };
+    }).immediate();
+  }
+  const modelCategory = type === "model"
+    ? category ?? (input.category === undefined ? inferAssetModelCategory(name, parentName) : null)
+    : null;
   const vendorCompany = type === "vendor" ? clean(input.company) : "";
   const vendorGstDetails = type === "vendor" ? clean(input.gstDetails) : "";
   const vendorLocation = type === "vendor" ? clean(input.location) : "";
@@ -3152,16 +3099,6 @@ export function saveReferenceItem(
   if (type === "vendor_employee" && !parentName)
     throw new AssetManagementError("Choose a location for this vendor employee.");
   if (
-    type === "model" &&
-    !database
-      .prepare(
-        "select 1 from company_reference_items where company_id = ? and type = 'brand' and lower(name) = lower(?)",
-      )
-      .get(companyId, parentName)
-  ) {
-    throw new AssetManagementError("Choose a valid asset brand.");
-  }
-  if (
     type === "vendor_employee" &&
     !database
       .prepare(
@@ -3172,7 +3109,7 @@ export function saveReferenceItem(
     throw new AssetManagementError("Choose a valid location.");
   }
   if (
-    database
+    type !== "model" && database
       .prepare(
         "select 1 from company_reference_items where company_id = ? and type = ? and lower(name) = lower(?)",
       )
@@ -3181,13 +3118,23 @@ export function saveReferenceItem(
     throw new AssetManagementError(`This ${type} already exists.`);
   }
   const details = type === "location" ? returnLocationDetails(input) : null;
-  return database.transaction(() => {
+  const save = database.transaction(() => {
+  if (type === "model") {
+    const brand = database.prepare(
+      "select name from company_reference_items where company_id = ? and type = 'brand' and lower(name) = lower(?)",
+    ).get(companyId, parentName) as { name: string } | undefined;
+    if (!brand) throw new AssetManagementError("Choose a valid asset brand.");
+    parentName = brand.name;
+    const duplicate = database.prepare(`select 1 from company_reference_items where company_id = ? and type = 'model'
+      and lower(trim(coalesce(parent_name, ''))) = lower(trim(?)) and lower(trim(name)) = lower(trim(?))`).get(companyId, parentName, name);
+    if (duplicate) throw new AssetManagementError("That model already exists for this brand.", 409);
+  }
   const id = randomId("reference");
   database
     .prepare(
       `insert into company_reference_items
-      (id, company_id, type, name, parent_name, vendor_company, vendor_gst_details, vendor_location, vendor_contact_number, created_by, created_at)
-      values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, company_id, type, name, parent_name, vendor_company, vendor_gst_details, vendor_location, vendor_contact_number, created_by, created_at, model_category, model_device_type)
+      values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -3201,11 +3148,13 @@ export function saveReferenceItem(
       vendorContactNumber || null,
       actor.id,
       new Date().toISOString(),
+      ...modelCategoryColumns(modelCategory),
     );
   if (details) storeReturnLocation(companyId, name, details);
   audit(actor, "reference_created", type, id, null, {
     type,
     name,
+    ...(type === "model" ? { category: modelCategory } : {}),
     ...(details || {}),
     brand: parentName || null,
     company: vendorCompany || null,
@@ -3217,6 +3166,7 @@ export function saveReferenceItem(
     id,
     type,
     name,
+    ...(type === "model" ? { category: modelCategory } : {}),
     ...(details || {}),
     brand: parentName || null,
     company: vendorCompany || null,
@@ -3224,7 +3174,8 @@ export function saveReferenceItem(
     location: vendorLocation || null,
     contactNumber: vendorContactNumber || null,
   };
-  })();
+  });
+  return type === "model" ? save.immediate() : save();
 }
 
 export function deleteReferenceItem(
@@ -3245,26 +3196,36 @@ export function deleteReferenceItem(
   )
     throw new AssetManagementError("Choose a valid reference item.");
   const database = getDb();
+  if (type === "model" && input.brand != null && typeof input.brand !== "string")
+    throw new AssetManagementError("Choose a valid asset brand.");
   if (type === "asset_owner" && database.prepare("select 1 from assets where company_id=? and asset_owner=? collate nocase limit 1").get(companyId, name))
     throw new AssetManagementError("This asset owner is in use and cannot be removed.");
   if (
     type === "brand" &&
     database
       .prepare(
-        "select 1 from company_reference_items where company_id = ? and type = 'model' and lower(parent_name) = lower(?) limit 1",
+        "select 1 from company_reference_items where company_id = ? and type = 'model' and lower(trim(parent_name)) = lower(trim(?)) limit 1",
       )
       .get(companyId, name)
   ) {
     throw new AssetManagementError("Delete this brand’s models first.");
   }
-  const existing = database
-    .prepare(
-      "select id, type, name from company_reference_items where company_id = ? and type = ? and lower(name) = lower(?)",
-    )
-    .get(companyId, type, name) as
-    | { id: string; type: string; name: string }
-    | undefined;
+  const remove = database.transaction(() => {
+  const modelId = type === "model" ? clean(input.modelId) : "";
+  const rows = (type === "model"
+    ? database.prepare(`select id, type, name from company_reference_items
+        where company_id = ? and type = 'model' and lower(trim(name)) = lower(trim(?))
+          and (? = '' or id = ?)
+          and (? = 0 or lower(trim(coalesce(parent_name, ''))) = lower(trim(?))) limit 2`)
+        .all(companyId, name, modelId, modelId, typeof input.brand === "string" ? 1 : 0, typeof input.brand === "string" ? input.brand : "")
+    : database.prepare("select id, type, name from company_reference_items where company_id = ? and type = ? and lower(name) = lower(?) limit 1")
+        .all(companyId, type, name)
+  ) as { id: string; type: string; name: string }[];
+  if (rows.length > 1) throw new AssetManagementError("Choose the brand for the model you want to remove.");
+  const [existing] = rows;
   if (!existing) throw new AssetManagementError("Reference item not found.");
+  if (type === "model" && assetModelIsReferenced(database, companyId, existing.id))
+    throw new AssetManagementError("This asset model is in use and cannot be removed.", 409);
   if (
     type === "vendor_employee" &&
     database
@@ -3281,6 +3242,8 @@ export function deleteReferenceItem(
     .run(existing.id, companyId);
   audit(actor, "reference_deleted", type, existing.id, existing, null);
   return { id: existing.id };
+  });
+  return type === "model" ? remove.immediate() : remove();
 }
 
 export function assignAsset(
@@ -3504,6 +3467,8 @@ export function decommissionAsset(
     if (!asset) throw new AssetManagementNotFoundError("Asset not found.");
     if (["Decommissioned", "Disposed"].includes(asset.status))
       throw new AssetManagementError("This asset is already in a terminal state.");
+    if (database.prepare("select 1 from asset_decommissions where company_id = ? and asset_id = ?").get(companyId, assetId))
+      throw new AssetManagementError("This asset already has a decommission record.");
     if (
       database
         .prepare(

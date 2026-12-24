@@ -1,0 +1,56 @@
+.activity-history { display:grid; gap:16px; min-width:0; grid-template-columns:minmax(0,1fr); }
+.activity-history :is(.ah-tools,.ah-tabs,.ah-search) { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.activity-history .ah-tabs { margin-right:auto; gap:6px; }
+.activity-history .ah-tabs button { border-radius:20px; padding:8px 14px; }
+.activity-history .ah-tabs [aria-pressed=true] { background:var(--brand-blue); border-color:var(--brand-blue); color:white; }
+.activity-history :is(.ah-panel,.ah-counts>div,.ah-list) { background:var(--surface); border:1px solid var(--border); border-radius:14px; }
+.activity-history .ah-panel { display:grid; gap:14px; padding:16px; min-width:0; }
+.activity-history .ah-search .filter { flex:1 1 260px; min-width:0; margin:0; }
+.activity-history .ah-filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr)); gap:12px; }
+.ah-filters label { display:grid; gap:6px; min-width:0; font-size:13px; font-weight:600; }
+.activity-history .ah-filters :is(select,input) { background:var(--surface-soft); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:9px; width:100%; min-width:0; font:inherit; font-weight:400; }
+.activity-history :is(small,.ah-counts span,.ah-head) { color:var(--muted); font-size:13px; }
+.ah-counts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.ah-counts>div { padding:14px 16px; display:grid; gap:5px; overflow-wrap:anywhere; }
+.ah-counts strong { font-size:24px; font-variant-numeric:tabular-nums; }
+.ah-list { overflow:hidden; }
+.ah-row { display:grid; align-items:center; grid-template-columns:1.1fr 1.2fr 1fr 1fr 1.1fr 1fr; gap:12px; padding:14px 16px; overflow-wrap:anywhere; font-size:14px; }
+.ah-row small { display:block; margin-top:4px; }
+.ah-row svg { vertical-align:middle; margin-right:5px; }
+.ah-list details { border-top:1px solid var(--border); }
+.ah-list summary { cursor:pointer; list-style:none; }
+.ah-list summary::-webkit-details-marker { display:none; }
+.ah-list summary:focus-visible { outline:2px solid var(--accent); outline-offset:-3px; }
+.ah-list details[open] svg { transform:rotate(180deg); }
+.ah-list :is(.ah-head,summary:hover,details[open]) { background:var(--surface-soft); }
+.ah-detail { display:grid; padding:12px 18px 18px; gap:10px; overflow-wrap:anywhere; font-size:14px; }
+.ah-detail table { width:100%; min-width:0; table-layout:fixed; border-collapse:collapse; }
+.ah-detail :is(td,th) { padding:10px; border:1px solid var(--border); text-align:left; white-space:pre-wrap; overflow-wrap:anywhere; }
+@media(max-width:980px) {
+  .ah-list .ah-head { display:none; }
+  .ah-list details:first-of-type { border:0; }
+  .ah-row { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; }
+  .ah-row [data-title]::before { content:attr(data-title); display:block; color:var(--muted); font-size:12px; margin-bottom:3px; }
+  .ah-counts { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:600px) {
+  .activity-history .ah-search .filter { flex-basis:100%; }
+  .activity-history .ah-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .activity-history :is(.ah-panel,.ah-counts>div,.ah-row,.ah-detail) { padding:12px; }
+  .ah-detail :is(td,th) { padding:5px; }
+}
+
+.activity-history :is(.ah-search,.ah-detail) button {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:38px;
+  border:1px solid var(--border); border-radius:8px; background:var(--surface);
+  color:var(--text); padding:8px 12px; cursor:pointer; font-weight:600;
+}
+.activity-history .ah-search button.primary { background:var(--brand-blue); border-color:var(--brand-blue); color:white; }
+.activity-history button:disabled { opacity:.55; cursor:not-allowed; }
+.activity-history button:hover:not(:disabled) { box-shadow:0 0 0 2px var(--accent-soft); }
+.activity-history summary.ah-row>strong { display:flex; align-items:center; }
+.ah-row svg { flex:none; }
+@media(max-width:600px) {
+  .activity-history .ah-search { gap:6px; }
+  .activity-history .ah-search button { flex:1 0 auto; font-size:12px; padding:7px; gap:4px; }
+}
