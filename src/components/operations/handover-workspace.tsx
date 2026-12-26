@@ -1,6 +1,5 @@
 "use client";
 
-import { conditionChoices } from "@/lib/assets/desktop-register";
 import { ReturnConditionFields } from "@/components/assets/return-condition-fields";
 import { Combobox } from "@/components/shared/combobox";
 import "./handover-workspace.css";
@@ -148,7 +147,7 @@ function HandoverCard({ row, items, events, locations, canManage, command }: { r
         <button type="button" aria-expanded={returning === item.allocationId} onClick={() => setReturning(returning === item.allocationId ? "" : item.allocationId)}>Returned</button>
       </span>}
       {returning === item.allocationId && <form className="repair-update handover-return" onSubmit={(event) => { event.preventDefault(); void send("returnHandoverDevice", { allocationId: item.allocationId, ...Object.fromEntries(new FormData(event.currentTarget)) }).then((saved) => { if (saved) setReturning(""); }); }}>
-        <ReturnConditionFields initialCondition={conditionChoices.find(value => value === item.condition) || "Good"} />
+        <ReturnConditionFields initialCondition="Good" />
         <label><span>Received at</span><select name="returnedLocation" defaultValue=""><option value="">Choose a location</option>{locations.map((location) => <option key={location}>{location}</option>)}</select></label>
         <label><span>Notes</span><input name="returnNotes" maxLength={1000} /></label>
         <button>Record return (IT has the device)</button>
