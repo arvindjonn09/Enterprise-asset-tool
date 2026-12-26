@@ -26,7 +26,7 @@ export async function assetImportWorkbook(type: ImportAssetType, catalog: Return
     { name: "AssetCurrencies", title: "Purchase Currency", values: purchaseCurrencies },
     ...(hasStorageKnown ? [{ name: "StorageOptions", title: "Storage Known", values: ["TRUE", "FALSE"] }] : []),
     { name: "AssetModels0", title: "Model Numbers", values: [] },
-    ...catalog.brands.map((brand, index) => ({ name: `AssetModels${index + 1}`, title: brand, values: importModelsForBrand(catalog, brand) })),
+    ...catalog.brands.map((brand, index) => ({ name: `AssetModels${index + 1}`, title: brand, values: importModelsForBrand(catalog, brand, type) })),
   ];
   const listSources = {
     assetType: "AssetTypes", brand: "AssetBrands", assetOwner: "AssetOwners", location: "AssetLocations",

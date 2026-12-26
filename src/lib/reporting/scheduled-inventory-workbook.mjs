@@ -36,7 +36,9 @@ function inventorySites(db, companyId) {
     if (sites.has(siteKey)) continue;
     const saved = hierarchy.get(siteKey);
     const country = clean(saved?.country) || missingGeography;
-    const region = clean(saved?.region) || missingGeography;
+    // This standalone worker follows the dashboard's legacy APAC fallback rule.
+    const region = country === missingGeography && key(saved?.region) === "apac"
+      ? missingGeography : clean(saved?.region) || missingGeography;
     if (!regionLabels.has(key(region))) regionLabels.set(key(region), region);
     if (!countryLabels.has(key(country))) countryLabels.set(key(country), country);
     sites.set(siteKey, {
@@ -96,7 +98,7 @@ function countAsset(counts, asset, site) {
   counts.count++;
   const currency = clean(asset.currency).toUpperCase();
   const minor = Number(asset.purchaseMinor);
-  if (!/^[A-Z]{3}$/.test(currency) || !Number.isSafeInteger(minor) || minor <= 0) return;
+  if (!/^[A-Z]{3}$/.test(currency) || !Number.isSafeInteger(minor) || asset.purchaseMinor == null || asset.purchaseMinor === "" || minor < 0) return;
   if (counts.priced === 0) {
     counts.price = minor;
     counts.currency = currency;

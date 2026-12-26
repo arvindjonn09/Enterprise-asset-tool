@@ -2,7 +2,7 @@ import "server-only";
 import type { getSessionUser } from "@/lib/auth/auth-store";
 import { getDb, listTaxonomy } from "@/lib/database/assets-db";
 import { migrateOnboardingSchema } from "@/lib/onboarding/onboarding";
-import { geographyFor, matchesOverviewScope, overviewCountry, overviewRegions, type Scope } from "./location-summary";
+import { geographyFor, siteRegionLabel, matchesOverviewScope, overviewCountry, overviewRegions, type Scope } from "./location-summary";
 import { buildUserPriorities, priorityMatches, type PriorityPeriod, type PriorityRecord, type PriorityStatus } from "./user-priorities";
 
 type Actor = NonNullable<ReturnType<typeof getSessionUser>>;
@@ -20,7 +20,7 @@ export function getUserPriorities(actor: Actor, period: PriorityPeriod, scope: S
     select o.id, 'offboarding' as key, coalesce(json_extract(o.data,'$.location'),'') as location, o.end_date as date
     from asset_offboardings o where o.company_id=? and o.status!='completed'
   `).all(actor.companyId, actor.companyId) as Scheduled[];
-  const column = (geo: ReturnType<typeof geographyFor>) => scope.region ? overviewCountry(geo.country) || "Unclassified" : geo.region || "Unclassified";
+  const column = (geo: ReturnType<typeof geographyFor>) => scope.region ? overviewCountry(geo.country) || "Unclassified" : siteRegionLabel(geo);
   const selectedColumn = scope.region ? overviewCountry(selection?.column || "") : selection?.column || "";
   const records = scheduled.flatMap(row => {
     const geo = geographyFor(row.location, hierarchy);

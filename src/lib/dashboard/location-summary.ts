@@ -1,10 +1,10 @@
 import { locationCountry, locationRegions } from "../assets/location-address.ts";
 
-export type Geography = {location:string;region:string;country:string;area:string};
+export type Geography = {location:string;region:string;country:string;area:string;missingRegion?:boolean|number};
 export type Scope = {region:string;country:string;area:string;site:string};
 export type OverviewData = {
   metrics: Record<string,number>;
-  assets: Array<{id:string;assetTag?:string;assetType:string;status:string;location:string;purchaseDate:string;warrantyEndDate:string;purchasePriceMinor?:string;purchaseCurrency?:string}>;
+  assets: Array<{id:string;assetTag?:string;assetType:string;status:string;location:string;purchaseDate:string;warrantyEndDate:string;purchasePriceMinor?:string|null;purchaseCurrency?:string}>;
   employees: Array<{id:string;status:string;employmentType?:string;location?:string;corpCountry?:string;corpState?:string}>;
   allocations: Array<{employeeId:string;employeeName?:string;assetTag?:string;assetId?:string;returnedAt:string;expectedReturnAt?:string}>;
   dispatches: Array<{id:string;employeeName:string;status:string;sourceLocation?:string}>;
@@ -27,8 +27,31 @@ export function overviewRegions(regions: readonly string[]) {
 export function overviewAssetTypes(data:Pick<OverviewData,"assets">) {
   return [...new Map(data.assets.filter(asset=>asset.assetType.trim()).map(asset=>[asset.assetType.trim().toLowerCase(),asset.assetType.trim()])).values()].sort((a,b)=>a.localeCompare(b));
 }
-export function geographyFor(location:string, hierarchy:Geography[], fallbackRegion = 'APAC'):Geography {
-  return hierarchy.find(row=>same(row.location,location)) || {location:location || 'Location not recorded',region:fallbackRegion,country:'',area:''};
+export function reportRegion(value: string) {
+  const region = value.trim();
+  return Object.keys(locationRegions).find(key => same(key, region)) || region || "Unclassified";
+}
+
+export function siteRegionLabel(site: Geography) {
+  // Older locations were given APAC by default even without a country.
+  return site.missingRegion || (!site.country.trim() && same(site.region, "APAC"))
+    ? "Unclassified" : reportRegion(site.region);
+}
+
+export function geographyFor(location:string, hierarchy:Geography[]):Geography {
+  const site = hierarchy.find(row=>same(row.location,location));
+  return site ? {...site, region: siteRegionLabel(site)}
+    : {location: location.trim() || "Location not recorded", region: "Unclassified", country: "", area: ""};
+}
+
+export function reportSite(location: string, site?: Geography) {
+  const country = overviewCountry(site?.country || "") || "Unclassified";
+  return {
+    region: site ? siteRegionLabel(site) : "Unclassified",
+    country,
+    state: locationStateName(country, site?.area || "") || "Unclassified",
+    location: site?.location.trim() || location.trim() || "Location not recorded",
+  };
 }
 export function employeeGeography(employee:OverviewData["employees"][number], hierarchy:Geography[]):Geography {
   const location = employee.location?.trim() || "";
@@ -84,7 +107,7 @@ export function overviewState(country: string, value: string) {
 
 export function overviewGeography(row: Geography): Geography {
   const country = overviewCountry(row.country);
-  return { ...row, country, area: overviewState(country, row.area) };
+  return { ...row, region: siteRegionLabel(row), country, area: overviewState(country, row.area) };
 }
 
 export function overviewOptions(rows: Geography[], field: "country" | "area") {
@@ -98,7 +121,7 @@ export function overviewOptions(rows: Geography[], field: "country" | "area") {
 }
 
 export function matchesOverviewScope(geo:Geography,scope:Scope) {
-  return (!scope.region || same(geo.region,scope.region)) && (!scope.country || same(overviewCountry(geo.country) || "Unclassified",overviewCountry(scope.country)))
+  return (!scope.region || same(siteRegionLabel(geo),scope.region)) && (!scope.country || same(overviewCountry(geo.country) || "Unclassified",overviewCountry(scope.country)))
     && (!scope.area || same(overviewState(geo.country, geo.area) || "Unclassified",overviewState(geo.country, scope.area))) && (!scope.site || same(geo.location,scope.site));
 }
 export function overviewLocationSummary(data:OverviewData,scope:Scope,type:LocationSummaryType,assetType=""):LocationSummary[] {

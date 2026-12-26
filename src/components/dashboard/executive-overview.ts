@@ -19,7 +19,7 @@ export function overviewSnapshot(data:OverviewData,scope:Scope,today:string) {
   const deployed=eligible ? Math.round(assigned / eligible * 100) : null;
   const overdue=allocations.filter(row=>row.expectedReturnAt && row.expectedReturnAt.slice(0,10)<today).length;
   const expiring=inService.filter(row=>warrantyDue(row,today)).length;
-  const unclassified=assets.filter(row=>{const geo=geographyFor(row.location,hierarchy);return !geo.country || !geo.area || !row.location;}).length;
+  const unclassified=assets.filter(row=>{const geo=geographyFor(row.location,hierarchy);return geo.region==="Unclassified" || !geo.country || !geo.area || !row.location;}).length;
   const missingWarranty=inService.filter(row=>!/^\d{4}-\d{2}-\d{2}$/.test(row.warrantyEndDate)).length;
   const groups=new Map<string,{name:string;country:string;area:string;total:number;assigned:number;available:number;attention:number}>();
   for(const row of assets){const geo=overviewGeography(geographyFor(row.location,hierarchy));const key=[geo.country,geo.area,geo.location].join('|');

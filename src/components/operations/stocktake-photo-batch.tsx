@@ -493,7 +493,7 @@ function PhotoResult({ photo, location, referenceData, justAdded, onPost, onRemo
       }}>
         <label><span>Device type</span><select name="deviceType" required value={deviceType} onChange={event => setDeviceType(event.currentTarget.value)}><option value="">Select type</option>{assetTypes.map((type) => <option key={type}>{type}</option>)}</select></label>
         <label><span>Brand</span><input name="brand" required value={brand} onChange={(event) => setBrand(event.target.value)} placeholder="e.g. Lenovo" /></label>
-        <StocktakeModelField brand={brand} model={model} optional={modelOptional} catalogue={referenceData === null ? null : referenceData?.modelsByBrand} onChange={setModel} />
+        <StocktakeModelField brand={brand} deviceType={deviceType} model={model} optional={modelOptional} catalogue={referenceData === null ? null : referenceData?.modelOptions} onChange={setModel} />
         <label><span>Serial number</span><input name="serialNumber" className="uppercase placeholder:normal-case" required minLength={5} defaultValue={photo.detectedSerial} placeholder="Enter serial number" /></label>
         <label><span>Condition</span><select name="condition" defaultValue="Good">{["New", "Good", "Fair", "Damaged", "Unusable", "Not working"].map((value) => <option key={value}>{value}</option>)}</select></label>
         <label><span>Processor</span><input name="processor" placeholder="Enter if known" /></label>

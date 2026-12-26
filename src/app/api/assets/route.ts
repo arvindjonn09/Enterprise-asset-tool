@@ -354,7 +354,7 @@ export async function GET(request: Request) {
           asset.poNumber,
           asset.purchaseDate,
           asset.vendor ? asset.purchaseCurrency : "",
-          asset.vendor ? Number(asset.purchasePriceMinor || 0) / 100 : "",
+          asset.purchasePriceMinor != null && asset.purchasePriceMinor !== "" ? Number(asset.purchasePriceMinor) / 100 : "",
           asset.warrantyEndDate,
           decommission?.decommissionedAt,
           decommission?.reason,

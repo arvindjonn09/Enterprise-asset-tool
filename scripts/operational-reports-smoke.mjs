@@ -74,6 +74,9 @@ assert.equal(records("recovery")[0].Recovery,"Overdue");
 assert.equal(records("recovery")[0].Outstanding,1);
 assert.equal(records("recovery")[0].Received,1);
 assert.ok(!run("repairs").columns.includes("Cost"));
+const unmapped = operationalReport(db,'a',{...initialOptions("repairs"),columns:["Region","Country","State","Site"]},today,false,
+  [{location:"Site",region:"APAC",country:"",area:"",missingRegion:1}]);
+assert.deepEqual(unmapped.rows[0],["Unclassified","Unclassified","Unclassified","Site"]);
 const repairs=records("repairs",{query:"Fixed"},true);
 assert.equal(repairs[0].Cost,23.45);
 assert.equal(repairs[0].Currency,"USD");

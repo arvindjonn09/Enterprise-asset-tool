@@ -1,6 +1,6 @@
 import { assetUsesPlace, yearsOld, storageLabel, type StorageDisk, type AssetWarning } from "@/lib/assets/desktop-register";
-import { geographyFor, type Geography } from "@/lib/dashboard/location-summary";
-import { peopleReportCountry, peopleReportState, reportColumns, reportRegion, type PeopleReportFilters, type PeopleReportRow } from "@/lib/reporting/people-report";
+import { geographyFor, reportSite, type Geography } from "@/lib/dashboard/location-summary";
+import { peopleReportCountry, reportColumns, type PeopleReportFilters, type PeopleReportRow } from "@/lib/reporting/people-report";
 export type AssetReportRow = {
   assignedUserEmail?: string;
   assetOwner?: string;
@@ -29,7 +29,7 @@ export type AssetReportRow = {
   poNumber: string;
   purchaseDate: string;
   purchaseCurrency: string;
-  purchasePriceMinor: string;
+  purchasePriceMinor: string | null;
 };
 
 export type AssetReportFilters = {
@@ -70,14 +70,7 @@ export function assetStatusLabel(status: string) {
 }
 
 export function assetReportGeography(location: string, hierarchy: Geography[]) {
-  const site = geographyFor(location.trim(), hierarchy, "");
-  const country = peopleReportCountry(site.country) || "Unclassified";
-  return {
-    region: reportRegion("missingRegion" in site && site.missingRegion ? "" : site.region),
-    country,
-    state: peopleReportState(country, site.area) || "Unclassified",
-    location: site.location.trim() || "Location not recorded",
-  };
+  return reportSite(location, geographyFor(location, hierarchy));
 }
 
 export function buildAssetReportRows(

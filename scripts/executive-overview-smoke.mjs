@@ -18,11 +18,13 @@ referenceData:{locationHierarchy:[{location:'Chennai',region:'APAC',country:'Ind
 permissions:{roleLabel:'Admin',canManageRecords:true,canAllocate:true,canViewFinancials:false}};
 const scope={region:'APAC',country:'',area:'',site:''};
 const all=overviewSnapshot(data,scope,'2026-10-07');
-assert.equal(all.total,4);assert.equal(all.assigned,1);assert.equal(all.available,2);assert.equal(all.attention,1);assert.equal(all.deployed,33);assert.equal(all.unclassified,1);assert.equal(all.overdue,1);assert.equal(all.expiring,1);assert.equal(all.countries,2);
+assert.equal(all.total,3);assert.equal(all.assigned,1);assert.equal(all.available,1);assert.equal(all.attention,1);assert.equal(all.deployed,50);assert.equal(all.unclassified,0);assert.equal(all.overdue,1);assert.equal(all.expiring,1);assert.equal(all.countries,2);
 assert.equal(all.sites.reduce((sum,row)=>sum+row.total,0),all.total);
 const india=overviewSnapshot(data,{...scope,country:'India'},'2026-10-07');
 assert.equal(india.total,2);assert.equal(india.employees.length,1);assert.equal(india.dispatches.length,1);assert.equal(india.deployed,50);
-assert.equal(overviewSnapshot(data,{...scope,country:'Unclassified'},'2026-10-07').total,1);
+const unknown = {...scope,region:'Unclassified'};
+assert.deepEqual(overviewSnapshot(data,unknown,'2026-10-07').assets.map(row=>row.id),['d']);
+assert.equal(geographyFor('Warehouse',[{location:'Warehouse',region:'APAC',missingRegion:1,country:'',area:''}]).region,'Unclassified');
 assert.equal(geographyFor('CHENNAI',data.referenceData.locationHierarchy).country,'India');
 const empty=overviewSnapshot(data,{...scope,site:'Missing'},'2026-10-07');assert.equal(empty.total,0);assert.equal(empty.deployed,null);assert.equal(empty.overdue,0);
 db.close();console.log('PASS: additive hierarchy migration, tenant isolation, geographic scopes, reconciled site totals, deployment denominator, overdue/returned allocations, warranty horizon and empty states.');

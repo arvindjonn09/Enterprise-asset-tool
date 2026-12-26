@@ -10,13 +10,13 @@ type Command = (action: string, body: Record<string, unknown>) => Promise<boolea
 type Asset = { id: string; assetTag: string; assetType: string; brand: string; model: string; serialNumber: string; status: string; location: string };
 export type HandoverWorkspaceData = {
   requests: Array<{ id: string; employeeId: string; employeeName: string; employeeEmail: string; delivery: string; location: string; notes: string; status: string; expiresAt: string; typedName: string; problemReason: string; respondedAt: string; createdAt: string; version: number }>;
-  items: Array<{ requestId: string; allocationId: string; assetId: string; assetTag: string; assetType: string; brand: string; model: string; serialNumber: string; expectedReturnAt: string; returnedAt: string }>;
+  items: Array<{ requestId: string; allocationId: string; assetId: string; assetTag: string; assetType: string; brand: string; model: string; serialNumber: string; condition: string; expectedReturnAt: string; returnedAt: string }>;
   events: Array<{ id: string; requestId: string; action: string; notes: string; actorName: string; createdAt: string }>;
   employees: Array<{ id: string; fullName: string; employeeNumber: string; email: string; managerName: string; managerEmail: string }>;
   currentDevices: Array<{ allocationId: string; employeeId: string; assetTag: string; assetType: string; expectedReturnAt: string; assignedAt: string }>;
 };
 
-const statusLabels: Record<string, string> = { awaiting: "Awaiting confirmation", received: "Received", problem: "Problem reported", cancelled: "Cancelled" };
+const statusLabels: Record<string, string> = { awaiting: "Awaiting confirmation", returned: "Returned without confirmation", returned_problem: "Returned after problem reported", received: "Received", problem: "Problem reported", cancelled: "Cancelled" };
 const deliveryLabels: Record<string, string> = { posted: "Posted / courier", in_person: "In person" };
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -137,7 +137,7 @@ function HandoverCard({ row, items, events, locations, canManage, command }: { r
     <div className="card-heading"><div><h2>{row.employeeName}</h2><p>{deliveryLabels[row.delivery] || row.delivery}{row.location ? ` · ${row.location}` : ""} · Issued {formatDate(row.createdAt)}</p></div><span className={`operation-status handover-${row.status}`}>{statusLabels[row.status] || row.status}</span></div>
     {row.notes && <p className="handover-notes">{row.notes}</p>}
     {row.status === "received" && <p className="handover-confirmed">Received · confirmed by {row.typedName || "—"} on {formatDate(row.respondedAt)}</p>}
-    {row.status === "problem" && <div className="risk-note"><strong>Problem reported by {row.typedName || "the employee"}:</strong> {row.problemReason}</div>}
+    {(row.status === "problem" || row.status === "returned_problem") && <div className="risk-note"><strong>Problem reported by {row.typedName || "the employee"}:</strong> {row.problemReason}</div>}
     {row.status === "awaiting" && <p className="handover-meta">Link expires {formatDate(row.expiresAt)}{row.employeeEmail ? "" : " · No work email: record receipt in person"}</p>}
     <ul className="compact-list">{items.map((item) => <li key={item.allocationId} className="handover-item">
       <span><strong>{item.assetTag}</strong><small>{[item.assetType, [item.brand, item.model].filter(Boolean).join(" "), item.serialNumber].filter(Boolean).join(" · ")}</small></span>
@@ -165,6 +165,8 @@ function HandoverCard({ row, items, events, locations, canManage, command }: { r
         <button>Review new link email</button>
       </form></details>}
       <button className="handover-staff-review" type="button" onClick={() => void send("reviewHandoverStaffEmail", {})}>Review staff email</button>
+    </div>}
+    {canManage && (row.status === "returned" || row.status === "returned_problem") && <div className="handover-actions">
       <details><summary>Cancel handover</summary><form className="witness-form" onSubmit={formSubmit("cancelHandover")}>
         <input name="notes" required maxLength={1000} placeholder="Reason for cancelling (required)" aria-label="Reason for cancelling" />
         <button>Cancel handover</button>

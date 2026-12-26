@@ -2,20 +2,21 @@
 
 import { useMemo, useRef, useState } from "react";
 import { Copy } from "lucide-react";
-import { modelsForBrand } from "@/lib/assets/asset-specs";
+import { compatibleModelNames, type AssetModelOption } from "@/lib/assets/asset-model-name";
 
-export type PhotoReferenceData = { assetOwners: string[]; modelsByBrand: Record<string, string[]> };
+export type PhotoReferenceData = { assetOwners: string[]; modelOptions: AssetModelOption[] };
 
-export function StocktakeModelField({ brand, model, optional, catalogue, onChange }: {
+export function StocktakeModelField({ brand, deviceType, model, optional, catalogue, onChange }: {
+  deviceType: string;
   brand: string;
   model: string;
   optional: boolean;
-  catalogue: PhotoReferenceData["modelsByBrand"] | null | undefined;
+  catalogue: PhotoReferenceData["modelOptions"] | null | undefined;
   onChange: (model: string) => void;
 }) {
   const picker = useRef<HTMLDetailsElement>(null);
   const [query, setQuery] = useState("");
-  const models = useMemo(() => catalogue && brand.trim() ? modelsForBrand(catalogue, brand) : [], [catalogue, brand]);
+  const models = useMemo(() => catalogue ? compatibleModelNames(catalogue, brand, deviceType) : [], [catalogue, brand, deviceType]);
   const search = query.trim().toLowerCase();
   const matching = models.filter((name) => name.toLowerCase().includes(search));
 
@@ -25,7 +26,7 @@ export function StocktakeModelField({ brand, model, optional, catalogue, onChang
     </label>
     <details ref={picker} className="stocktake-model-picker">
       <summary>Search registered models</summary>
-      {!brand.trim() ? <small>Enter a brand to see its registered models.</small>
+      {!brand.trim() || !deviceType ? <small>Choose a type and enter a brand to see registered models.</small>
         : catalogue === undefined ? <small role="status">Loading registered models…</small>
         : catalogue === null ? <small role="status">Catalogue unavailable. Reload the stocktake page to try again.</small>
         : <>
@@ -37,7 +38,7 @@ export function StocktakeModelField({ brand, model, optional, catalogue, onChang
               if (picker.current) picker.current.open = false;
               picker.current?.querySelector("summary")?.focus();
             }}>{name}</button></li>)}
-          </ul> : <small role="status">{query.trim() ? "No models match this search." : "No models are registered for this brand."}</small>}
+          </ul> : <small role="status">{query.trim() ? "No models match this search." : "No models are registered for this brand and type."}</small>}
         </>}
     </details>
   </div>;

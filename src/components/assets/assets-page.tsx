@@ -12,8 +12,8 @@ import { AccessibleDialog } from "../shared/accessible-dialog";
 import { AssetAge, AssetStatusField, AssetWarnings, DiskEditor } from "./asset-register-fields";
 import { useAssetRegister } from "./use-asset-register";
 import { compareLifecycleEvents } from "@/lib/assets/lifecycle-order.mjs";
-import { ReturnConditionFields } from "@/components/assets/return-condition-fields";
-import { assetPlaces, assetUsesPlace, conditionChoices, hardwareLabel, isDesktopRegister, storageLabel, type AssetWarning, type StorageDisk } from "@/lib/assets/desktop-register";
+import { AssignmentConditionField, ReturnConditionFields } from "@/components/assets/return-condition-fields";
+import { assetPlaces, assetUsesPlace, blocksAssignment, conditionChoices, hardwareLabel, isDesktopRegister, storageLabel, type AssetWarning, type StorageDisk } from "@/lib/assets/desktop-register";
 
 import {
   FormEvent,
@@ -59,6 +59,7 @@ import { SidebarProfile } from "@/components/profile/sidebar-profile";
 import { AppMobileNav } from "@/components/navigation/app-mobile-nav";
 import { ProductBrand } from "@/components/shared/product-brand";
 import { ExecutiveHome } from "@/components/dashboard/executive-home";
+import { RegionsOverview } from "@/components/dashboard/regions-overview";
 import { SetupChecklist } from "@/components/dashboard/setup-checklist";
 import { ActivityHistory } from "./activity-history";
 import { focusRows } from "./report-focus";
@@ -71,9 +72,9 @@ import {
   assetShowsComputerSpecs,
   assetTypes,
   assetUsesAdapterSerial,
-  modelsForBrand,
   purchaseCurrencies,
 } from "@/lib/assets/asset-specs";
+import { compatibleModelNames, type AssetModelOption } from "@/lib/assets/asset-model-name";
 import { assetStatusDescriptions, decommissionRetirementDeadline } from "@/lib/assets/asset-status";
 
 export type View =
@@ -108,17 +109,17 @@ type Asset = Row & {
   vendor: string;
   poNumber: string;
   purchaseDate: string;
-  purchasePriceMinor: string;
+  purchasePriceMinor: string | null;
   purchaseCurrency: string;
   invoiceNumber: string;
   costCentreCode: string;
   warrantyStartDate: string;
-  warrantyCostMinor: string;
+  warrantyCostMinor: string | null;
   expectedLifecycleMonths: string;
   expectedReplacementDate: string;
-  replacementCostMinor: string;
-  residualValueMinor: string;
-  estimatedCurrentValueMinor: string;
+  replacementCostMinor: string | null;
+  residualValueMinor: string | null;
+  estimatedCurrentValueMinor: string | null;
   createdAt: string;
 };
 type Employee = Row & {
@@ -163,16 +164,6 @@ type Allocation = Row & {
   assignedAt: string;
   returnedAt: string;
 };
-type OffboardingRecovery = {
-  allocationId: string;
-  employeeId: string;
-  assetId: string;
-  assetTag: string;
-  assetType: string;
-  recovered: number;
-  remarks: string;
-  updatedAt: string;
-};
 type Activity = Row & {
   action: string;
   assetTag: string;
@@ -194,7 +185,7 @@ type Decommission = Row & {
   recipientName: string;
   actorName: string;
   disposalMethod: string;
-  disposalValueMinor: string;
+  disposalValueMinor: string | null;
   disposalCurrency: string;
 };
 type RepairHistoryEvent = {
@@ -218,7 +209,6 @@ export type Data = {
   couriers: Courier[];
   dispatches: Dispatch[];
   allocations: Allocation[];
-  offboardingRecoveries: OffboardingRecovery[];
   decommissions: Decommission[];
   repairHistory: RepairHistoryEvent[];
   activityLog: Activity[];
@@ -230,6 +220,7 @@ export type Data = {
     models: string[];
     assetOwners: string[];
     modelsByBrand: Record<string, string[]>;
+    modelOptions: AssetModelOption[];
     locations: string[];
     locationHierarchy?: Array<{location:string;region:string;country:string;area:string}>;
     vendors: string[];
@@ -258,7 +249,6 @@ const blank: Data = {
   couriers: [],
   dispatches: [],
   allocations: [],
-  offboardingRecoveries: [],
   decommissions: [],
   repairHistory: [],
   activityLog: [],
@@ -270,6 +260,7 @@ const blank: Data = {
     models: [],
     assetOwners: [],
     modelsByBrand: {},
+    modelOptions: [],
     locations: [],
     vendors: [],
     vendorEmployees: [],
@@ -436,7 +427,7 @@ export function AssetsPage({
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {
       const message = result.error || "Unable to save.";
-      setNotice(message);
+      setNotice("");
       return message;
     }
     setDialog(null);
@@ -452,8 +443,8 @@ export function AssetsPage({
           ? result.result?.managerNotified
             ? "Offboarding started and the reporting manager was emailed."
             : "Offboarding started, but the reporting manager email could not be sent."
-          : action === "saveOffboardingRecovery"
-            ? "Device recovery checklist saved."
+          : action === "completeOffboarding"
+            ? "Offboarding completed. Employee marked inactive."
             : "Saved successfully.") + linkNote,
     );
     await load();
@@ -688,10 +679,13 @@ function Content({
   isAdmin: boolean;
 }) {
   const params = useSearchParams();
+  const currentPath = usePathname();
   const focus = params.get("focus");
   const scope = readOverviewScope(params);
   const filtered = focusRows(view, focus, scope, data, assets, allocations);
   const currentEmployees = new Map(data.allocations.filter(item => !item.returnedAt).map(item => [item.assetId, item.employeeName]));
+  if (view === "overview" && currentPath === "/overview/regions")
+    return <RegionsOverview data={data} />;
   if (view === "overview")
     return <><SetupChecklist data={data} /><ExecutiveHome data={data} open={open} isAdmin={isAdmin} mode={overviewMode} /></>;
   if (view === "employees")
@@ -1245,31 +1239,6 @@ function List({
   );
 }
 
-function recoveryDevicesFor(
-  data: Data,
-  employeeId: string,
-): OffboardingRecovery[] {
-  const saved = data.offboardingRecoveries.filter(
-    (item) => item.employeeId === employeeId,
-  );
-  return saved.length
-    ? saved
-    : data.allocations
-        .filter((item) => item.employeeId === employeeId && !item.returnedAt)
-        .map((item) => ({
-          allocationId: item.id,
-          employeeId: item.employeeId,
-          assetId: item.assetId,
-          assetTag: item.assetTag,
-          assetType:
-            data.assets.find((asset) => asset.id === item.assetId)?.assetType ||
-            "Asset",
-          recovered: -1,
-          remarks: "",
-          updatedAt: "",
-        }));
-}
-
 function Dialog({
   kind,
   data,
@@ -1323,7 +1292,7 @@ function Dialog({
       : undefined;
   const recoveryReview = offboardTarget?.status === "Offboarding";
   const recoveryDevices = offboardTarget
-    ? recoveryDevicesFor(data, offboardTarget.id)
+    ? data.allocations.filter(item => item.employeeId === offboardTarget.id && !item.returnedAt)
     : [];
   const decommissionTarget = kind.startsWith("decommission:")
     ? data.assets.find((item) => item.id === kind.slice("decommission:".length))
@@ -1359,21 +1328,15 @@ function Dialog({
   const [assignmentEmployeeQuery, setAssignmentEmployeeQuery] = useState("");
   const [assignmentAssetQuery, setAssignmentAssetQuery] = useState(() => data.assets.find((item) => item.id === assignmentDefaults.assetId)?.assetTag || assignmentDefaults.location);
   const [selectedAssignmentAssetId, setSelectedAssignmentAssetId] = useState(assignmentDefaults.assetId);
+  const [selectedReturnAllocationId, setSelectedReturnAllocationId] = useState(presetAllocationId);
+  // Dialogs start from the device's recorded condition, so accepting the default never overwrites it.
+  const recordedCondition = (assetId?: string) => {
+    const condition = data.assets.find((item) => item.id === assetId)?.condition || "";
+    return (conditionChoices as readonly string[]).includes(condition) ? condition : "";
+  };
+  const returnAssetId = data.allocations.find((item) => item.id === selectedReturnAllocationId)?.assetId;
   const [recipientMode, setRecipientMode] = useState<"employee" | "other">(
     "employee",
-  );
-  const [recoveryState, setRecoveryState] = useState<
-    Record<string, { recovered: boolean | null; remarks: string }>
-  >(() =>
-    Object.fromEntries(
-      recoveryDevices.map((item) => [
-        item.allocationId,
-        {
-          recovered: item.recovered === -1 ? null : Boolean(item.recovered),
-          remarks: item.remarks,
-        },
-      ]),
-    ),
   );
   const [formError, setFormError] = useState("");
   const matchingEmployees = offboardQuery
@@ -1396,7 +1359,7 @@ function Dialog({
   );
   const assignableAssets = data.assets.filter(
     (item) =>
-      item.status === "Available" &&
+      item.status === "Available" && !blocksAssignment(item.condition || "") &&
       (!assignmentDefaults.location || item.location.toLowerCase() === assignmentDefaults.location.toLowerCase()) &&
       `${item.assetTag} ${item.assetType} ${item.brand} ${item.model} ${item.serialNumber} ${item.barcode} ${item.location}`
         .toLowerCase()
@@ -1417,17 +1380,6 @@ function Dialog({
     );
     setOffboardQuery("");
     setFormError("");
-    setRecoveryState(
-      Object.fromEntries(
-        recoveryDevicesFor(data, employeeId).map((item) => [
-          item.allocationId,
-          {
-            recovered: item.recovered === -1 ? null : Boolean(item.recovered),
-            remarks: item.remarks,
-          },
-        ]),
-      ),
-    );
   }
   if (kind.startsWith("employee-details:")) {
     const employee = data.employees.find(
@@ -1454,12 +1406,10 @@ function Dialog({
       }
       body.confirmedWarningFields = new FormData(event.currentTarget).getAll("confirmedWarningFields");
     }
-    if (offboardTarget) body.employeeId = offboardTarget.id;
-    if (offboardTarget)
-      body.recoveries = recoveryDevices.map((item) => ({
-        allocationId: item.allocationId,
-        ...recoveryState[item.allocationId],
-      }));
+    if (offboardTarget) {
+      body.employeeId = offboardTarget.id;
+      body.expectedVersion = Number(offboardTarget.version);
+    }
     if (decommissionTarget) body.assetId = decommissionTarget.id;
     if (formKind === "employee") {
       const phone = String(body.phone || "").trim();
@@ -1473,13 +1423,13 @@ function Dialog({
           : formKind === "asset"
             ? "saveAsset"
             : recoveryReview
-              ? "saveOffboardingRecovery"
+              ? "completeOffboarding"
               : formKind,
         body,
       ),
     );
   }
-  const models = modelsForBrand(data.referenceData.modelsByBrand, selectedBrand);
+  const models = compatibleModelNames(data.referenceData.modelOptions, selectedBrand, selectedAssetType);
   const phoneCode =
     countryCodes
       .map(([, code]) => code)
@@ -1518,7 +1468,10 @@ function Dialog({
           {formError}
         </p>
       )}
-      <form noValidate onSubmit={submit} onInput={clearInvalidOnInput} onChange={clearInvalidOnInput}>
+      <form noValidate onSubmit={submit} onInput={clearInvalidOnInput} onChange={(event) => {
+        clearInvalidOnInput(event);
+        if (formError) setFormError("");
+      }}>
         {formKind === "offboardEmployee" && !presetOffboardId && (
           <div className="employee-lookup">
             <label htmlFor="offboard-employee-search">
@@ -1614,22 +1567,22 @@ function Dialog({
             </Field>
             <Field label={assetModelOptional(selectedAssetType) ? "Model (optional)" : "Model"}>
               <ReferenceInput
-                key={selectedBrand}
+                key={JSON.stringify([selectedBrand, selectedAssetType])}
                 name="model"
                 values={models}
                 defaultValue={
-                  selectedBrand === editAsset?.brand
+                  selectedBrand === editAsset?.brand && selectedAssetType === editAsset.assetType
                     ? editAsset.model
                     : ""
                 }
                 placeholder={
-                  selectedBrand
-                    ? "Add models for this brand in Administration"
-                    : "Select a brand first"
+                  selectedBrand && selectedAssetType
+                    ? "Add models for this brand and type in Administration"
+                    : "Select a type and brand first"
                 }
               />
             </Field>
-            <Field label="Manufacturer serial number" required={!editAsset} hint={!editAsset && "A serial number or a barcode is required."}>
+            <Field label="Manufacturer serial number" required={assetSerialRequired(selectedAssetType)} hint={!editAsset && !assetSerialRequired(selectedAssetType) && "You can use a barcode instead."}>
               <input
                 name="serialNumber"
                 className="uppercase"
@@ -1990,6 +1943,18 @@ function Dialog({
                   email before starting offboarding.
                 </p>
               )}
+            {!recoveryReview && <>
+              <Field label="Offboarding ticket number" required>
+                <input name="ticketNumber" required maxLength={100} pattern=".*\S.*" />
+              </Field>
+              <Field label="Requested by" required>
+                <select name="requestedBy" required defaultValue="">
+                  <option value="" disabled>Select requester</option>
+                  <option>Employee</option>
+                  <option>Reporting manager</option>
+                </select>
+              </Field>
+            </>}
             <Field label="Date of exit">
               <input
                 name="endDate"
@@ -2010,92 +1975,20 @@ function Dialog({
               />
             </Field>
             <div className="offboarding-checklist">
-              <strong>Devices</strong>
+              <strong>Currently assigned devices</strong>
               {recoveryDevices.length ? (
-                <div className="recovery-devices">
-                  {recoveryDevices.map((item) => {
-                    const recovery = recoveryState[item.allocationId] || {
-                      recovered: null,
-                      remarks: "",
-                    };
-                    return (
-                      <article key={item.allocationId}>
-                        <div className="recovery-device">
-                          <span>
-                            <strong>{item.assetTag}</strong>
-                            <small>{item.assetType}</small>
-                          </span>
-                          <div
-                            className="recovery-toggle"
-                            aria-label={`Recovery status for ${item.assetTag}`}
-                          >
-                            <button
-                              type="button"
-                              aria-pressed={recovery.recovered === true}
-                              className={
-                                recovery.recovered === true
-                                  ? "yes active"
-                                  : "yes"
-                              }
-                              onClick={() =>
-                                setRecoveryState((current) => ({
-                                  ...current,
-                                  [item.allocationId]: {
-                                    ...recovery,
-                                    recovered: true,
-                                  },
-                                }))
-                              }
-                            >
-                              Yes
-                            </button>
-                            <button
-                              type="button"
-                              aria-pressed={recovery.recovered === false}
-                              className={
-                                recovery.recovered === false
-                                  ? "no active"
-                                  : "no"
-                              }
-                              onClick={() =>
-                                setRecoveryState((current) => ({
-                                  ...current,
-                                  [item.allocationId]: {
-                                    ...recovery,
-                                    recovered: false,
-                                  },
-                                }))
-                              }
-                            >
-                              No
-                            </button>
-                          </div>
-                        </div>
-                        {recovery.recovered === false && (
-                          <textarea
-                            aria-label={`Why ${item.assetTag} was not recovered`}
-                            required
-                            maxLength={1000}
-                            value={recovery.remarks}
-                            onChange={(event) =>
-                              setRecoveryState((current) => ({
-                                ...current,
-                                [item.allocationId]: {
-                                  recovered: false,
-                                  remarks: event.target.value,
-                                },
-                              }))
-                            }
-                            placeholder="Why was this device not recovered?"
-                          />
-                        )}
-                      </article>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p>No devices were assigned when offboarding started.</p>
-              )}
+                <ul>{recoveryDevices.map(item => (
+                  <li key={item.id}>
+                    <Link href={`/assets/${item.assetId}`}>{item.assetTag}</Link>
+                  </li>
+                ))}</ul>
+              ) : <p>No outstanding devices.</p>}
+              {recoveryReview && <>
+                <p>Completing offboarding marks this employee inactive.</p>
+                {recoveryDevices.length > 0 && <Field label="Return the devices above or explain why they remain outstanding" required>
+                  <textarea name="completionReason" required maxLength={1000} />
+                </Field>}
+              </>}
             </div>
           </>
         )}
@@ -2155,13 +2048,7 @@ function Dialog({
             <Field label="Expected return date">
               <input name="expectedReturnAt" type="date" />
             </Field>
-            <Field label="Condition">
-              <select name="conditionAtAssignment">
-                {conditionChoices.map((value) => (
-                  <option key={value}>{value}</option>
-                ))}
-              </select>
-            </Field>
+            <AssignmentConditionField key={selectedAssignmentAssetId} initialCondition={recordedCondition(selectedAssignmentAssetId)} />
             <Field label="Accessories issued">
               <input name="accessoriesIssued" />
             </Field>
@@ -2177,7 +2064,7 @@ function Dialog({
               workflow.
             </p>
             <Field label="Active allocation">
-              <select name="allocationId" required defaultValue={presetAllocationId}>
+              <select name="allocationId" required value={selectedReturnAllocationId} onChange={(event) => setSelectedReturnAllocationId(event.target.value)}>
                 <option value="" disabled>
                   Select assigned asset
                 </option>
@@ -2193,7 +2080,7 @@ function Dialog({
             <Field label="Return date">
               <input name="returnedAt" type="date" defaultValue={today()} />
             </Field>
-            <ReturnConditionFields initialCondition={conditionChoices[0]} />
+            <ReturnConditionFields key={selectedReturnAllocationId} initialCondition={recordedCondition(returnAssetId)} />
             <Field label="Returned to location">
               <ReferenceInput
                 name="returnedLocation"
@@ -2359,7 +2246,7 @@ function Dialog({
                 ? "Confirm decommission"
                 : formKind === "offboardEmployee"
                   ? recoveryReview
-                    ? "Save recovery"
+                    ? "Complete offboarding"
                     : "Start Offboarding & Email Manager"
                   : "Confirm"}
           </button>
@@ -2383,10 +2270,6 @@ function EmployeeDetails({
   );
   const current = history.filter((item) => !item.returnedAt);
   const previous = history.filter((item) => item.returnedAt);
-  const recovery = data.offboardingRecoveries.filter(
-    (item) => item.employeeId === employee.id,
-  );
-  const outstandingRecovery = recovery.filter((item) => !item.recovered).length;
   const device = (allocation: Allocation) =>
     data.assets.find((item) => item.id === allocation.assetId);
   const rows = (items: Allocation[], previousDevice = false) =>
@@ -2525,8 +2408,8 @@ function EmployeeDetails({
           </div>
           <Pill
             value={
-              recovery.length && outstandingRecovery
-                ? `${outstandingRecovery} outstanding`
+              current.length
+                ? `${current.length} outstanding`
                 : "Complete"
             }
           />
@@ -2745,9 +2628,7 @@ function AssetLifecycleDetails({
         <article>
           <span>Purchase price</span>
           <strong>
-            {asset.vendor
-              ? formatMoney(asset.purchasePriceMinor, asset.purchaseCurrency)
-              : "Not recorded"}
+            {formatMoney(asset.purchasePriceMinor, asset.purchaseCurrency)}
           </strong>
         </article>
         <article className={`asset-warranty asset-warranty--${getWarrantyStatus(asset.warrantyEndDate)}`}>
@@ -3335,6 +3216,7 @@ function ReferenceInput({
       name={name}
       defaultValue={defaultValue}
       placeholder={placeholder}
+      readOnly={name === "model" && !defaultValue}
       required={required}
     />
   );
@@ -3403,12 +3285,13 @@ function formatLifecycleDate(value: string) {
     ? new Date(value).toLocaleDateString("en-AU")
     : formatDate(value);
 }
-function formatMoney(minor: string, currency: string) {
+function formatMoney(minor: string | null, currency: string) {
+  if (minor == null || minor === "") return "Not recorded";
   return new Intl.NumberFormat("en-AU", {
     style: "currency",
     currency: currency || "AUD",
     currencyDisplay: "code",
-  }).format(Number(minor || 0) / 100);
+  }).format(Number(minor) / 100);
 }
 function normaliseHeader(value: string) {
   return value

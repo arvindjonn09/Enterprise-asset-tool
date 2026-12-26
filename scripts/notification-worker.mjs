@@ -48,7 +48,7 @@ function generateWarrantyAlerts() {
     const handovers = database.prepare(`select handovers.id,handovers.created_at as createdAt,handovers.expires_at as expiresAt,
       assets.name as assetTag,employees.full_name as employeeName from asset_handovers handovers
       join asset_allocations allocations on allocations.id=handovers.allocation_id join assets on assets.id=allocations.asset_id
-      join asset_employees employees on employees.id=handovers.employee_id where handovers.company_id=? and handovers.status='pending'`).all(company.id);
+      join asset_employees employees on employees.id=handovers.employee_id where handovers.company_id=? and handovers.status='pending' and allocations.company_id=handovers.company_id and allocations.returned_at is null`).all(company.id);
     for (const handover of handovers) {
       const elapsed = Math.max(0, Math.floor((Date.now() - new Date(handover.createdAt).getTime()) / 86400000));
       if (elapsed % Math.max(1, Number(company.cadence) || 1)) continue;
@@ -62,7 +62,10 @@ function generateWarrantyAlerts() {
     if (groupedHandovers) {
       const requests = database.prepare(`select requests.id,requests.status,requests.created_at as createdAt,requests.expires_at as expiresAt,employees.full_name as employeeName
         from asset_handover_requests requests join asset_employees employees on employees.id=requests.employee_id and employees.company_id=requests.company_id
-        where requests.company_id=? and requests.status in ('awaiting','problem')`).all(company.id);
+        where requests.company_id=? and requests.status in ('awaiting','problem')
+        and exists (select 1 from asset_handover_items i
+          join asset_allocations a on a.company_id=i.company_id and a.id=i.allocation_id
+          where i.company_id=requests.company_id and i.request_id=requests.id and a.returned_at is null)`).all(company.id);
       for (const request of requests) {
         const elapsed = Math.max(0, Math.floor((Date.now() - new Date(request.createdAt).getTime()) / 86400000));
         if (elapsed % Math.max(1, Number(company.cadence) || 1)) continue;

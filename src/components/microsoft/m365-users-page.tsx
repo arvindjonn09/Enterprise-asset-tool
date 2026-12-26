@@ -77,7 +77,7 @@ export function M365UsersPanel({ embedded = false, onAssigned }: { embedded?: bo
         </div>
         <label>Assignment date<input name="assignedAt" type="date" required value={assignedAt} onChange={event => setAssignedAt(event.target.value)} disabled={saving} /></label>
         <label>Expected return date<input name="expectedReturnAt" type="date" min={assignedAt} disabled={saving} /></label>
-        <label>Condition<select name="conditionAtAssignment" defaultValue="New" disabled={saving}>{['New','Good','Fair','Damaged','Unusable'].map(value => <option key={value}>{value}</option>)}</select></label>
+        <p>Each device keeps its recorded condition.</p>
         <label>Accessories issued<input name="accessoriesIssued" maxLength={2000} disabled={saving} /></label>
         <label>Handover notes<textarea name="handoverNotes" maxLength={2000} disabled={saving} /></label>
         <button className="primary" disabled={saving || !assetIds.length}>{saving ? 'Assigning…' : 'Confirm assignment'}</button><button type="button" disabled={saving} onClick={() => setSelected(null)}>Cancel</button>

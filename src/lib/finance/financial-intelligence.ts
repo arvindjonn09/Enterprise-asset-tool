@@ -39,8 +39,8 @@ export type FinancialFilters = {
 
 type AssetRow = {
   id: string; assetTag: string; serialNumber: string; category: string; manufacturer: string; model: string;
-  status: string; location: string; vendor: string; purchaseDate: string; purchasePriceMinor: number;
-  currency: string; warrantyCostMinor: number; expectedLifecycleMonths: number | null;
+  status: string; location: string; vendor: string; purchaseDate: string; purchasePriceMinor: number | null;
+  currency: string; warrantyCostMinor: number | null; expectedLifecycleMonths: number | null;
   expectedReplacementDate: string; replacementCostMinor: number | null; residualValueMinor: number | null;
   estimatedCurrentValueMinor: number | null; createdAt: string; employeeId: string; employeeName: string;
   department: string; employeeLocation: string; lastReturnedAt: string;
@@ -95,8 +95,13 @@ function within(date: string, filters: FinancialFilters) {
   return (!filters.dateFrom || date >= filters.dateFrom) && (!filters.dateTo || date <= filters.dateTo);
 }
 
-function sum<T>(rows: T[], value: (row: T) => number) {
-  return rows.reduce((total, row) => total + value(row), 0);
+function sum<T>(rows: T[], value: (row: T) => number | null) {
+  return rows.reduce((total, row) => total + (value(row) ?? 0), 0);
+}
+
+export function averagePurchasePrice(rows: { purchasePriceMinor: number | null }[]) {
+  const priced = rows.filter(row => row.purchasePriceMinor != null);
+  return priced.length ? Math.round(sum(priced, row => row.purchasePriceMinor) / priced.length) : null;
 }
 
 function group<T>(rows: T[], key: (row: T) => string) {
@@ -117,8 +122,8 @@ function load(companyId: string) {
   const assets = database.prepare(`select assets.id,assets.name as assetTag,upper(coalesce(assets.serial_number,'')) as serialNumber,
     assets.type as category,coalesce(assets.brand,'') as manufacturer,coalesce(assets.model,'') as model,assets.status,
     coalesce(assets.location,'') as location,coalesce(assets.vendor,'') as vendor,coalesce(assets.purchase_date,'') as purchaseDate,
-    coalesce(assets.purchase_price_minor,0) as purchasePriceMinor,coalesce(assets.purchase_currency,'AUD') as currency,
-    coalesce(assets.warranty_cost_minor,0) as warrantyCostMinor,assets.expected_lifecycle_months as expectedLifecycleMonths,
+    assets.purchase_price_minor as purchasePriceMinor,coalesce(assets.purchase_currency,'AUD') as currency,
+    assets.warranty_cost_minor as warrantyCostMinor,assets.expected_lifecycle_months as expectedLifecycleMonths,
     coalesce(assets.expected_replacement_date,'') as expectedReplacementDate,assets.replacement_cost_minor as replacementCostMinor,
     assets.residual_value_minor as residualValueMinor,assets.estimated_current_value_minor as estimatedCurrentValueMinor,
     assets.created_at as createdAt,coalesce(employees.employee_id,'') as employeeId,coalesce(employees.full_name,'') as employeeName,
@@ -180,9 +185,9 @@ export function getFinancialReport(companyId: string, report: FinancialReportNam
     const tco = calculateTco({ purchaseMinor: asset.purchasePriceMinor, repairMinor, maintenanceMinor, warrantyMinor, disposalMinor, residualMinor: asset.residualValueMinor });
     const ageMonths = monthsBetween(asset.purchaseDate || asset.createdAt, now);
     const replacementDate = asset.expectedReplacementDate || (asset.purchaseDate && asset.expectedLifecycleMonths ? addMonths(asset.purchaseDate, asset.expectedLifecycleMonths) : "");
-    const estimatedCurrentValueMinor = asset.estimatedCurrentValueMinor ?? (asset.expectedLifecycleMonths && asset.purchaseDate
+    const estimatedCurrentValueMinor = asset.estimatedCurrentValueMinor ?? (asset.purchasePriceMinor != null && asset.expectedLifecycleMonths && asset.purchaseDate
       ? Math.max(asset.residualValueMinor || 0, Math.round(asset.purchasePriceMinor * Math.max(0, 1 - ageMonths / asset.expectedLifecycleMonths))) : null);
-    const replacementCostMinor = asset.replacementCostMinor ?? (asset.purchasePriceMinor || null);
+    const replacementCostMinor = asset.replacementCostMinor ?? asset.purchasePriceMinor;
     const latestQuote = events.filter((row) => row.assetId === asset.id && row.type === "repair_quote").sort((a, b) => b.date.localeCompare(a.date))[0];
     let recommendation = "KEEP", recommendationReason = "No replacement threshold has been reached.";
     if (replacementCostMinor && latestQuote) {
@@ -209,7 +214,7 @@ export function getFinancialReport(companyId: string, report: FinancialReportNam
   if (report === "asset-costs") ({ rows: result, pagination } = paginate(assetCosts, filters));
   else if (report === "vendor-spend") result = [...group(assetCosts, (row) => row.vendor).entries()].map(([vendor, rows]) => ({ vendor,
     totalSpendMinor: sum(rows, (row) => row.purchasePriceMinor), assetCount: rows.length,
-    averagePurchasePriceMinor: rows.length ? Math.round(sum(rows, (row) => row.purchasePriceMinor) / rows.length) : 0,
+    averagePurchasePriceMinor: averagePurchasePrice(rows),
     totalRepairCostMinor: sum(rows, (row) => row.repairMinor), totalLifecycleCostMinor: sum(rows, (row) => row.totalCostOfOwnershipMinor) }));
   else if (report === "department-costs" || report === "employee-costs") {
     const byEmployee = report === "employee-costs";
@@ -248,7 +253,7 @@ export function getFinancialReport(companyId: string, report: FinancialReportNam
     ];
   } else if (report === "monthly-spend") {
     const points = [
-      ...assetCosts.filter((row) => within(row.purchaseDate, filters)).map((row) => ({ date: row.purchaseDate, type: "purchase", amountMinor: row.purchasePriceMinor })),
+      ...assetCosts.filter((row) => row.purchasePriceMinor != null && within(row.purchaseDate, filters)).map((row) => ({ date: row.purchaseDate, type: "purchase", amountMinor: row.purchasePriceMinor! })),
       ...repairSpend.map((row) => ({ date: row.openedAt, type: "repair", amountMinor: row.costMinor })),
       ...events.filter((row) => ["maintenance", "support", "adjustment"].includes(row.type)).map((row) => ({ date: row.date, type: row.type, amountMinor: row.amountMinor })),
     ];

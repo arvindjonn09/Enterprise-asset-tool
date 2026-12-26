@@ -10,18 +10,20 @@ function share(value: number, total: number) {
   return percent.format(value / total);
 }
 
-export function ReportBars({ title, counts, total, onPick, selected, children }: {
+export function ReportBars({ title, counts, total, onPick, selected, keepOrder, children }: {
   title: string;
   counts: [string, number][];
   total: number;
   onPick?: (value: string) => void;
   selected?: string;
+  keepOrder?: boolean;
   children?: ReactNode;
 }) {
   const [expanded,setExpanded] = useState(false);
-  const ranked = [...counts].sort((a,b) => b[1] - a[1]);
+  const ranked = keepOrder ? [...counts] : [...counts].sort((a,b) => b[1] - a[1]);
   return <section className="rc-chart" aria-label={title}>
     <div className="rc-head"><h3><ChartNoAxesColumn size={18} aria-hidden/>{title}</h3>{children}</div>
+    {!ranked.length && <p>None to show.</p>}
     {ranked.length > 6 && <button type="button" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
       {expanded ? "Show top 6" : "Show all "+ranked.length.toLocaleString()+" groups"}
     </button>}
