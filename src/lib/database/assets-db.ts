@@ -127,7 +127,7 @@ export function listTaxonomy(actor: SessionUser) {
   }, Object.create(null));
 
   return {
-    locationHierarchy: getDb().prepare(`select r.name as location, coalesce(h.region,'APAC') as region, h.region is null as missingRegion,
+    locationHierarchy: getDb().prepare(`select r.name as location, coalesce(h.region,'') as region, h.region is null as missingRegion,
       coalesce(h.country,'') as country, coalesce(h.area,'') as area
       from company_reference_items r left join company_location_hierarchy h
       on h.company_id=r.company_id and h.location=r.name collate nocase

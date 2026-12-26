@@ -13,7 +13,7 @@ import { sendHandoverEmail, type HandoverEmailDevice, type WorkflowEmailDraft } 
 type SessionUser = NonNullable<ReturnType<typeof getSessionUser>>;
 type RequestRow = { id: string; status: string; version: number };
 export type HandoverEmailDraft = WorkflowEmailDraft & { directSend?: { id: string; expectedVersion: number; token: string } };
-const statusLabels: Record<string, string> = { awaiting: "Awaiting confirmation", received: "Received", problem: "Problem reported", cancelled: "Cancelled" };
+const statusLabels: Record<string, string> = { awaiting: "Awaiting confirmation", returned: "Returned without confirmation", returned_problem: "Returned after problem reported", received: "Received", problem: "Problem reported", cancelled: "Cancelled" };
 const deliveryLabels: Record<string, string> = { posted: "Posted / courier", in_person: "In person" };
 const invalidLink = "This handover link is invalid or has expired.";
 
@@ -58,15 +58,26 @@ function devices(companyId: string, requestId: string) {
     where items.company_id=? and items.request_id=? order by lower(assets.name)`).all(companyId, requestId) as Array<HandoverEmailDevice & { allocationId: string; assetId: string }>;
 }
 
+// Derive the current state for every return route, including historical returns.
+// Keep the original acknowledgement and any complaint in the audit record.
+const activeDevices = `exists (
+  select 1 from asset_handover_items i
+  join asset_allocations a on a.company_id=i.company_id and a.id=i.allocation_id
+  where i.company_id=requests.company_id and i.request_id=requests.id and a.returned_at is null
+)`;
+const effectiveStatus = `case when requests.status in ('awaiting','problem') and not ${activeDevices}
+  then case requests.status when 'problem' then 'returned_problem' else 'returned' end
+  else requests.status end`;
+
 function loadRequest(companyId: string, id: string) {
-  const row = getDb().prepare("select id,status,version from asset_handover_requests where id=? and company_id=?").get(id, companyId) as RequestRow | undefined;
+  const row = getDb().prepare(`select id,${effectiveStatus} as status,version from asset_handover_requests requests where id=? and company_id=?`).get(id, companyId) as RequestRow | undefined;
   if (!row) throw new AssetManagementNotFoundError("Handover not found.");
   return row;
 }
 
-function bump(companyId: string, id: string, version: number, sets = "", params: unknown[] = []) {
-  const changed = getDb().prepare(`update asset_handover_requests set ${sets}${sets ? "," : ""}updated_at=?,version=version+1
-    where id=? and company_id=? and version=?`).run(...params, nowIso(), id, companyId, version);
+function bump(companyId: string, id: string, version: number, sets = "", params: unknown[] = [], guard = "") {
+  const changed = getDb().prepare(`update asset_handover_requests as requests set ${sets}${sets ? "," : ""}updated_at=?,version=version+1
+    where id=? and company_id=? and version=?${guard ? ` and ${guard}` : ""}`).run(...params, nowIso(), id, companyId, version);
   if (!changed.changes) throw new AssetManagementConflictError({ id });
 }
 
@@ -136,7 +147,7 @@ function createHandoverRecord(input: Record<string, unknown>, actor: SessionUser
 }
 
 function emailContext(companyId: string, requestId: string) {
-  const row = getDb().prepare(`select requests.delivery,requests.location,requests.notes,requests.status,requests.created_at as createdAt,
+  const row = getDb().prepare(`select requests.delivery,requests.location,requests.notes,${effectiveStatus} as status,requests.created_at as createdAt,
     employees.full_name as employeeName,coalesce(employees.employee_id,'') as employeeNumber,
     lower(coalesce(employees.work_email,'')) as employeeEmail,lower(coalesce(managers.email,legacy.work_email,'')) as managerEmail,
     lower(coalesce(companies.it_support_email,'')) as itSupportEmail,
@@ -281,7 +292,7 @@ export async function recordHandoverInPerson(input: Record<string, unknown>, act
   if (!typedName) throw new AssetManagementError("Enter the employee's full name as confirmed in person.");
   if (request.status === "problem" && !notes) throw new AssetManagementError("Add a resolution note for the reported problem.");
   getDb().transaction(() => {
-    bump(companyId, id, version, "status='received',typed_name=?,responded_at=?,token_hash=null", [typedName, nowIso()]);
+    bump(companyId, id, version, "status='received',typed_name=?,responded_at=?,token_hash=null", [typedName, nowIso()], activeDevices);
     if (request.status === "problem") logEvent(companyId, id, "problem_resolved", notes, actor.id, staffName(actor));
     logEvent(companyId, id, "received_in_person", `${typedName} confirmed receipt in person.${notes && request.status !== "problem" ? ` ${notes}` : ""}`, actor.id, staffName(actor));
   })();
@@ -300,7 +311,7 @@ export async function resendHandoverLink(input: Record<string, unknown>, actor: 
   if (!emailContext(companyId, id).employeeEmail) throw new AssetManagementError("This employee has no work email. Record receipt in person instead.");
   const { token, tokenHash, expiresAt } = newToken();
   getDb().transaction(() => {
-    bump(companyId, id, version, "status='awaiting',token_hash=?,expires_at=?", [tokenHash, expiresAt]);
+    bump(companyId, id, version, "status='awaiting',token_hash=?,expires_at=?", [tokenHash, expiresAt], activeDevices);
     if (request.status === "problem") logEvent(companyId, id, "problem_resolved", notes, actor.id, staffName(actor));
     logEvent(companyId, id, "link_reissued", "A new confirmation link was issued; earlier links no longer work.", actor.id, staffName(actor));
   })();
@@ -317,6 +328,7 @@ export async function sendPreparedHandoverLink(input: Record<string, unknown>, a
   const database = getDb();
   const context = database.transaction(() => {
     const request = loadRequest(companyId, id);
+    if (request.status !== "awaiting") throw new AssetManagementError(invalidLink);
     if (request.version !== version) throw new AssetManagementConflictError({ id, version: request.version });
     const valid = database.prepare(`select 1 from asset_handover_requests
       where company_id=? and id=? and status='awaiting' and token_hash=? and expires_at>?`).get(companyId, id, hash(token), nowIso());
@@ -340,7 +352,7 @@ export async function cancelHandover(input: Record<string, unknown>, actor: Sess
   const version = expectedVersion(input.expectedVersion);
   const notes = clean(input.notes, 1000);
   const request = loadRequest(companyId, id);
-  if (!["awaiting", "problem"].includes(request.status)) throw new AssetManagementError("Only an open handover can be cancelled.");
+  if (!["returned", "returned_problem"].includes(request.status)) throw new AssetManagementError("Only an unconfirmed handover with all devices returned can be cancelled.");
   if (!notes) throw new AssetManagementError("Explain why the handover is being cancelled.");
   if (devices(companyId, id).some((device) => !device.returnedAt))
     throw new AssetManagementError("Record the return of every device before cancelling. Cancelling does not return devices to stock.");
@@ -382,7 +394,7 @@ export async function returnHandoverDevice(input: Record<string, unknown>, actor
   getDb().transaction(() => {
     const returned = returnAsset({ allocationId: device.allocationId, resultingStatus: input.resultingStatus, conditionAtReturn: input.conditionAtReturn, returnedLocation: input.returnedLocation, returnNotes: notes }, actor);
     bump(companyId, id, version);
-    logEvent(companyId, id, "device_returned", `${device.assetTag} received back by IT · condition ${clean(input.conditionAtReturn) || "Good"} · now ${returned.resultingStatus}${clean(input.returnedLocation) ? ` at ${clean(input.returnedLocation)}` : ""}.${notes ? ` ${notes}` : ""}`, actor.id, staffName(actor), device.allocationId);
+    logEvent(companyId, id, "device_returned", `${device.assetTag} received back by IT · condition ${returned.condition} · now ${returned.resultingStatus}${clean(input.returnedLocation) ? ` at ${clean(input.returnedLocation)}` : ""}.${notes ? ` ${notes}` : ""}`, actor.id, staffName(actor), device.allocationId);
   })();
   await sendNotice(companyId, id, `${device.assetTag} returned to IT`, notes, true, actor.id, staffName(actor));
   return { id, version: version + 1 };
@@ -395,14 +407,14 @@ export function listHandoverWorkspace(actor: SessionUser) {
   const recent = "select id from asset_handover_requests where company_id=? order by datetime(updated_at) desc limit 500";
   return {
     requests: database.prepare(`select requests.id,requests.employee_id as employeeId,employees.full_name as employeeName,
-      coalesce(employees.work_email,'') as employeeEmail,requests.delivery,requests.location,requests.notes,requests.status,
+      coalesce(employees.work_email,'') as employeeEmail,requests.delivery,requests.location,requests.notes,${effectiveStatus} as status,
       coalesce(requests.expires_at,'') as expiresAt,coalesce(requests.typed_name,'') as typedName,
       coalesce(requests.problem_reason,'') as problemReason,coalesce(requests.responded_at,'') as respondedAt,
       requests.created_at as createdAt,requests.version
       from asset_handover_requests requests join asset_employees employees on employees.id=requests.employee_id and employees.company_id=requests.company_id
       where requests.company_id=? and requests.id in (${recent}) order by datetime(requests.updated_at) desc`).all(companyId, companyId),
     items: database.prepare(`select items.request_id as requestId,items.allocation_id as allocationId,assets.id as assetId,assets.name as assetTag,
-      assets.type as assetType,coalesce(assets.brand,'') as brand,coalesce(assets.model,'') as model,upper(coalesce(assets.serial_number,'')) as serialNumber,
+      assets.type as assetType,coalesce(nullif(assets.health,''),allocations.condition_at_assignment,'') as condition,coalesce(assets.brand,'') as brand,coalesce(assets.model,'') as model,upper(coalesce(assets.serial_number,'')) as serialNumber,
       coalesce(allocations.expected_return_at,'') as expectedReturnAt,coalesce(allocations.returned_at,'') as returnedAt
       from asset_handover_items items join asset_allocations allocations on allocations.id=items.allocation_id and allocations.company_id=items.company_id
       join assets on assets.id=allocations.asset_id and assets.company_id=allocations.company_id
@@ -432,7 +444,7 @@ export function getPublicHandoverRequest(token: string) {
     from asset_handover_requests requests
     join asset_employees employees on employees.id=requests.employee_id and employees.company_id=requests.company_id
     left join users on users.id=requests.created_by
-    where requests.token_hash=? and requests.status='awaiting' and requests.expires_at>?`).get(hash(token), nowIso()) as Record<string, string> | undefined;
+    where requests.token_hash=? and requests.status='awaiting' and requests.expires_at>? and ${activeDevices}`).get(hash(token), nowIso()) as Record<string, string> | undefined;
   if (!row) return null;
   return {
     employeeName: row.employeeName,
@@ -455,7 +467,7 @@ export async function respondToHandoverRequest(token: string, input: Record<stri
   const now = nowIso();
   const row = database.prepare(`select requests.id,requests.company_id as companyId,requests.version,employees.full_name as employeeName
     from asset_handover_requests requests join asset_employees employees on employees.id=requests.employee_id and employees.company_id=requests.company_id
-    where requests.token_hash=? and requests.status='awaiting' and requests.expires_at>?`).get(tokenHash, now) as { id: string; companyId: string; version: number; employeeName: string } | undefined;
+    where requests.token_hash=? and requests.status='awaiting' and requests.expires_at>? and ${activeDevices}`).get(tokenHash, now) as { id: string; companyId: string; version: number; employeeName: string } | undefined;
   if (!row) return null;
   const decision = clean(input.decision);
   const typedName = clean(input.typedName, 120);
@@ -466,8 +478,8 @@ export async function respondToHandoverRequest(token: string, input: Record<stri
   const status = decision === "accepted" ? "received" : "problem";
   database.transaction(() => {
     // A later Yes keeps the earlier complaint on the record (problem_reason is only ever added).
-    const changed = database.prepare(`update asset_handover_requests set status=?,typed_name=?,problem_reason=coalesce(?,problem_reason),responded_at=?,token_hash=null,
-      updated_at=?,version=version+1 where id=? and token_hash=? and status='awaiting' and expires_at>?`)
+    const changed = database.prepare(`update asset_handover_requests as requests set status=?,typed_name=?,problem_reason=coalesce(?,problem_reason),responded_at=?,token_hash=null,
+      updated_at=?,version=version+1 where id=? and token_hash=? and status='awaiting' and expires_at>? and ${activeDevices}`)
       .run(status, typedName, reason || null, now, now, row.id, tokenHash, now);
     if (!changed.changes) throw new AssetManagementError(invalidLink);
     logEvent(row.companyId, row.id, status === "received" ? "confirmed" : "problem_reported",

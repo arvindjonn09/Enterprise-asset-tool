@@ -382,7 +382,10 @@ try {
   for (const item of [temporary, permanent]) {
     assert.equal((await staff("returnHandoverDevice", { allocationId: item.allocationId, conditionAtReturn: "Good", resultingStatus: "Available", returnedLocation: "Canberra" })).status, 200);
     await refresh();
+    assert.equal(request.status, item === temporary ? "awaiting" : "returned");
   }
+  assert.equal((await staff("resendHandoverLink", { draftOnly: true })).status, 400);
+  assert.equal((await staff("recordHandoverInPerson", { typedName: "Operations Employee" })).status, 400);
   assert.equal((await staff("cancelHandover", { notes: "Issued in error" })).status, 200);
   await refresh();
   assert.equal(request.status, "cancelled");

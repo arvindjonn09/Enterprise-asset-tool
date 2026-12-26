@@ -183,8 +183,8 @@ export function migrateFinancialSchema(database: Database.Database) {
     from assets where assets.purchase_date is not null and assets.purchase_date != '';
     insert or ignore into asset_purchase_items(id,company_id,purchase_id,asset_id,description,amount_minor,created_at)
       select 'purchase_item_legacy_' || assets.id,assets.company_id,'purchase_legacy_' || assets.id,assets.id,assets.name,
-        coalesce(assets.purchase_price_minor,0),assets.created_at
-      from assets where assets.purchase_date is not null and assets.purchase_date != '';
+        assets.purchase_price_minor,assets.created_at
+      from assets where assets.purchase_price_minor is not null and assets.purchase_date is not null and assets.purchase_date != '';
     insert or ignore into asset_warranties
       (id,company_id,asset_id,vendor_name,warranty_start_date,warranty_expiry_date,cost_minor,currency,created_by,created_at)
       select 'warranty_legacy_' || id,company_id,id,vendor,warranty_start_date,warranty_end_date,

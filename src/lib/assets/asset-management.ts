@@ -34,6 +34,7 @@ import { assetImportCatalog, validateAssetImportChoices } from "./asset-import-c
 import { checkAssetImportAssignment, findAssetForImport, findEmployeeForAssetImport, isAssetImportInStock } from "./asset-import-assignment";
 import { planAssetImportUpdate } from "./asset-import-update";
 import { assetModelCategories, assetModelKey, inferAssetModelCategory, modelNameError } from "./asset-model-name";
+import { modelMatchesAssetType, modelOptionsForBrand, type AssetModelOption } from "./asset-model-name";
 import { assetModelIsReferenced, listAssetModelCatalogue, modelCategoryColumns, modelCategorySql } from "./asset-model-catalogue";
 import { migrateAssetModelCategory } from "@/core/database/migrations/asset-model-category";
 import { importAssetTypes } from "./import-templates";
@@ -967,14 +968,14 @@ export function getAssetManagement(actor: SessionUser, includeModelCatalogue = f
       coalesce(detail, '') as description, status, health as condition, coalesce(location, '') as location,
       coalesce(ownership_type, 'Company Owned') as ownershipType, coalesce(warranty_end_date, '') as warrantyEndDate,
       coalesce(vendor, '') as vendor, coalesce(po_number, '') as poNumber, coalesce(purchase_date, '') as purchaseDate,
-      coalesce(purchase_price_minor, 0) as purchasePriceMinor, coalesce(purchase_currency, 'AUD') as purchaseCurrency,
+      cast(purchase_price_minor as text) as purchasePriceMinor, coalesce(purchase_currency, 'AUD') as purchaseCurrency,
       coalesce(invoice_number, '') as invoiceNumber, coalesce(cost_centre_code, '') as costCentreCode,
-      coalesce(warranty_start_date, '') as warrantyStartDate, coalesce(warranty_cost_minor, 0) as warrantyCostMinor,
+      coalesce(warranty_start_date, '') as warrantyStartDate, cast(warranty_cost_minor as text) as warrantyCostMinor,
       coalesce(expected_lifecycle_months, 0) as expectedLifecycleMonths,
       coalesce(expected_replacement_date, '') as expectedReplacementDate,
-      coalesce(replacement_cost_minor, 0) as replacementCostMinor,
-      coalesce(residual_value_minor, 0) as residualValueMinor,
-      coalesce(estimated_current_value_minor, 0) as estimatedCurrentValueMinor,
+      cast(replacement_cost_minor as text) as replacementCostMinor,
+      cast(residual_value_minor as text) as residualValueMinor,
+      cast(estimated_current_value_minor as text) as estimatedCurrentValueMinor,
       coalesce(asset_owner,'') as assetOwner, coalesce(place,'') as place,
       storage_disks as storageDisksJson, storage_known as storageKnownValue,
       coalesce(review_warnings,'[]') as reviewWarningsJson,
@@ -984,9 +985,11 @@ export function getAssetManagement(actor: SessionUser, includeModelCatalogue = f
   `,
     )
     .all(companyId) as Array<ManagedAssetRow>;
-  const isModelRegistered = registeredAssetModelCheck(database.prepare(
-    "select name as model, coalesce(parent_name, '') as brand from company_reference_items where company_id=? and type='model'",
-  ).all(companyId) as Array<{ model: string; brand: string }>);
+  const modelOptions = database.prepare(
+    `select name as model, coalesce(parent_name, '') as brand, ${modelCategorySql} as category
+      from company_reference_items where company_id=? and type='model'`,
+  ).all(companyId) as AssetModelOption[];
+  const isModelRegistered = registeredAssetModelCheck(modelOptions);
   const enrichedAssets = loadedAssets.map(({ storageDisksJson, storageKnownValue, reviewWarningsJson, ...asset }) => {
     const legacy = parseDisks(asset.ssd);
     const storageDisks = storageDisksJson ? JSON.parse(storageDisksJson) as StorageDisk[] : legacy.disks;
@@ -1010,7 +1013,7 @@ export function getAssetManagement(actor: SessionUser, includeModelCatalogue = f
     select decommissions.id, decommissions.asset_id as assetId, decommissions.decommissioned_at as decommissionedAt,
       decommissions.reason, decommissions.details, decommissions.outcome,
       coalesce(decommissions.disposal_method, '') as disposalMethod,
-      coalesce(decommissions.disposal_value_minor, 0) as disposalValueMinor,
+      cast(decommissions.disposal_value_minor as text) as disposalValueMinor,
       coalesce(decommissions.disposal_currency, 'AUD') as disposalCurrency,
       coalesce(decommissions.recipient_employee_id, '') as recipientEmployeeId,
       coalesce(decommissions.recipient_name, '') as recipientName,
@@ -1179,7 +1182,7 @@ export function getAssetManagement(actor: SessionUser, includeModelCatalogue = f
     repairHistory,
     activityLog,
     auditLog,
-    referenceData: { ...listTaxonomy(actor),
+    referenceData: { ...listTaxonomy(actor), modelOptions,
       ...(includeModelCatalogue ? { modelCatalogue: listAssetModelCatalogue(database, companyId) } : {}),
       locationDetails: database.prepare("select location,address,link,facilities_email as facilitiesEmail,is_draft as isDraft from asset_return_locations where company_id=?").all(companyId) },
     permissions: assetPermissions(actor),
@@ -1245,16 +1248,16 @@ export function saveManagedAsset(
   const purchaseCurrency = (
     clean(input.purchaseCurrency) || "AUD"
   ).toUpperCase();
-  const purchasePrice = clean(input.purchasePrice);
+  const purchasePrice = input.purchasePrice === 0 ? "0" : clean(input.purchasePrice);
   const invoiceNumberInput = clean(input.invoiceNumber);
   const costCentreCodeInput = clean(input.costCentreCode);
   const warrantyStartDate = clean(input.warrantyStartDate);
-  const warrantyCostInput = clean(input.warrantyCost);
+  const warrantyCostInput = input.warrantyCost === 0 ? "0" : clean(input.warrantyCost);
   const lifecycleInput = clean(input.expectedLifecycleMonths);
   const expectedReplacementDate = clean(input.expectedReplacementDate);
-  const replacementCostInput = clean(input.replacementCost);
-  const residualValueInput = clean(input.residualValue);
-  const estimatedCurrentValueInput = clean(input.estimatedCurrentValue);
+  const replacementCostInput = input.replacementCost === 0 ? "0" : clean(input.replacementCost);
+  const residualValueInput = input.residualValue === 0 ? "0" : clean(input.residualValue);
+  const estimatedCurrentValueInput = input.estimatedCurrentValue === 0 ? "0" : clean(input.estimatedCurrentValue);
   const warrantyEndDate = clean(input.warrantyEndDate);
   if (!assetStatuses.has(status as AssetStatus))
     throw new AssetManagementError("Choose a valid asset status.");
@@ -1296,15 +1299,18 @@ export function saveManagedAsset(
     const storedPlace = assetUsesPlace(assetType) ? placeInput : String(existing?.place || "");
     const assetOwnerName = assetOwnerReference?.name ?? (assetOwnerInput && assetOwnerInput.toLowerCase() === String(existing?.asset_owner || '').toLowerCase() ? String(existing?.asset_owner) : null);
     if (assetOwnerInput && !assetOwnerName && !ownerPending) throw new AssetManagementError("Choose an asset owner from Organisation Lists.");
-    if (model && (!existing || assetModelKey(clean(existing.model)) !== assetModelKey(model) || assetModelKey(clean(existing.brand)) !== assetModelKey(brand))) {
-      const reference = database.prepare(`select
-        max(lower(trim(coalesce(parent_name, ''))) in ('', lower(trim(?)))) as matchesBrand
+    if (model && (!existing || assetModelKey(clean(existing.type)) !== assetModelKey(assetType) ||
+      assetModelKey(clean(existing.model)) !== assetModelKey(model) || assetModelKey(clean(existing.brand)) !== assetModelKey(brand))) {
+      const references = database.prepare(`select name as model, coalesce(parent_name, '') as brand, ${modelCategorySql} as category
         from company_reference_items
         where company_id = ? and type = 'model' and lower(trim(name)) = lower(trim(?))`
-      ).get(brand, companyId, model) as { matchesBrand: 0 | 1 | null };
-      if (reference.matchesBrand === 0)
+      ).all(companyId, model) as AssetModelOption[];
+      const [reference] = modelOptionsForBrand(references, brand);
+      if (!reference && references.length)
         throw new AssetManagementError("Choose a model belonging to the selected brand.");
-      if (reference.matchesBrand === null) {
+      if (!modelMatchesAssetType(reference ?? { brand, model, category: null }, brand, assetType))
+        throw new AssetManagementError("Choose a model compatible with the selected asset type.");
+      if (!reference) {
         if (!laptopImport || existing) throw new AssetManagementError("Add this brand and model in Administration before registering the asset.");
         pendingWarnings.push({field:"model", message:`Brand/model "${brand} ${model}" is not registered in Administration.`});
       }
@@ -1325,19 +1331,19 @@ export function saveManagedAsset(
       throw new AssetManagementError("Expected lifecycle must be between 1 and 600 months.");
     const purchasePriceMinor = canManageFinancials
       ? (purchasePrice ? priceMinor(purchasePrice) : null)
-      : (existing?.purchase_price_minor as number | null) || null;
+      : (existing?.purchase_price_minor as number | null) ?? null;
     const warrantyCostMinor = canManageFinancials
       ? (warrantyCostInput ? priceMinor(warrantyCostInput) : null)
-      : (existing?.warranty_cost_minor as number | null) || null;
+      : (existing?.warranty_cost_minor as number | null) ?? null;
     const replacementCostMinor = canManageFinancials
       ? (replacementCostInput ? priceMinor(replacementCostInput) : null)
-      : (existing?.replacement_cost_minor as number | null) || null;
+      : (existing?.replacement_cost_minor as number | null) ?? null;
     const residualValueMinor = canManageFinancials
       ? (residualValueInput ? priceMinor(residualValueInput) : null)
-      : (existing?.residual_value_minor as number | null) || null;
+      : (existing?.residual_value_minor as number | null) ?? null;
     const estimatedCurrentValueMinor = canManageFinancials
       ? (estimatedCurrentValueInput ? priceMinor(estimatedCurrentValueInput) : null)
-      : (existing?.estimated_current_value_minor as number | null) || null;
+      : (existing?.estimated_current_value_minor as number | null) ?? null;
     const expectedVersion = Number(input.expectedVersion);
     if (existing && (!Number.isInteger(expectedVersion) || expectedVersion < 1))
       throw new AssetManagementError("The asset version is required when editing.");
@@ -1393,11 +1399,11 @@ export function saveManagedAsset(
       financialVendor ||
         financialPoNumber ||
         financialPurchaseDate ||
-        purchasePriceMinor ||
+        purchasePriceMinor != null ||
         existing?.vendor ||
         existing?.po_number ||
         existing?.purchase_date ||
-        existing?.purchase_price_minor,
+        existing?.purchase_price_minor != null,
     );
     if (financialVendor) {
       const vendorReference = database
@@ -1566,9 +1572,13 @@ export function saveManagedAsset(
         currency=excluded.currency,updated_by=excluded.updated_by,updated_at=excluded.updated_at,version=version+1`)
         .run(purchaseId,companyId,vendorReference?.id || null,values.vendor,values.poNumber,values.invoiceNumber,centre?.id || null,
           values.purchaseDate,values.purchaseCurrency || "AUD",actor.id,existing?.created_at || now,actor.id,now);
-      database.prepare(`insert into asset_purchase_items(id,company_id,purchase_id,asset_id,description,amount_minor,created_at)
+      if (values.purchasePriceMinor != null) database.prepare(`insert into asset_purchase_items(id,company_id,purchase_id,asset_id,description,amount_minor,created_at)
         values (?,?,?,?,?,?,?) on conflict(company_id,purchase_id,asset_id) do update set description=excluded.description,amount_minor=excluded.amount_minor`)
-        .run(`purchase_item_legacy_${id}`,companyId,purchaseId,id,assetTag,values.purchasePriceMinor || 0,existing?.created_at || now);
+        .run(`purchase_item_legacy_${id}`,companyId,purchaseId,id,assetTag,values.purchasePriceMinor,existing?.created_at || now);
+    }
+    if (values.purchasePriceMinor == null || !values.purchaseDate) {
+      database.prepare("delete from asset_purchase_items where company_id=? and asset_id=? and id=? and purchase_id=?")
+        .run(companyId, id, `purchase_item_legacy_${id}`, `purchase_legacy_${id}`);
     }
     if (values.warrantyEndDate) {
       database.prepare(`insert into asset_warranties
@@ -3279,9 +3289,16 @@ export function assignAsset(
     const reserved = allowReserved && asset?.status === "Reserved";
     if (!asset || (asset.status !== "Available" && !reserved))
       throw new AssetManagementError("Only an available asset can be assigned.");
+    const assignedCondition = clean(input.conditionAtAssignment) || asset.health;
+    if (assignedCondition && (!assetConditions.has(assignedCondition as AssetCondition) || blocksAssignment(assignedCondition)))
+      throw new AssetManagementError("Choose a condition suitable for assignment.");
     if (blocksAssignment(asset.health || "")) throw new AssetManagementError("This device needs repair before assignment.");
     const id = randomId("allocation");
     const now = new Date().toISOString();
+    const assignedAt = clean(input.assignedAt) || now.slice(0, 10);
+    const expectedReturnAt = clean(input.expectedReturnAt);
+    if (expectedReturnAt && expectedReturnAt.slice(0, 10) < assignedAt.slice(0, 10))
+      throw new AssetManagementError("Expected return date cannot be before the assignment date.");
     // The allocation trigger requires Available. Release the reservation within the assignment transaction.
     if (reserved) database.prepare("update assets set status = 'Available' where id = ? and company_id = ?").run(assetId, companyId);
     database
@@ -3295,9 +3312,9 @@ export function assignAsset(
         companyId,
         employeeId,
         assetId,
-        clean(input.assignedAt) || now.slice(0, 10),
-        clean(input.expectedReturnAt) || null,
-        clean(input.conditionAtAssignment) || asset.health,
+        assignedAt,
+        expectedReturnAt || null,
+        assignedCondition,
         clean(input.accessoriesIssued) || null,
         clean(input.handoverNotes) || null,
         actor.id,
@@ -3306,14 +3323,15 @@ export function assignAsset(
       );
     database
       .prepare(
-        "update assets set status = 'Assigned', owner = ?, updated_by = ?, updated_at = ?, version = version + 1 where id = ? and company_id = ?",
+        "update assets set status = 'Assigned', owner = ?, health = ?, updated_by = ?, updated_at = ?, version = version + 1 where id = ? and company_id = ?",
       )
-      .run(employee.fullName, actor.id, now, assetId, companyId);
+      .run(employee.fullName, assignedCondition, actor.id, now, assetId, companyId);
     audit(actor, "asset_assigned", "allocation", id, null, {
       assetId,
       assetTag: asset.name,
       employeeId,
       employeeName: employee.fullName,
+      condition: assignedCondition,
     });
     // The caller groups allocations into one handover (src/lib/operations/handovers.ts).
     return { id, employeeId, assetTag: asset.name };
@@ -3365,17 +3383,7 @@ export function returnAsset(
   if (!assetPermissions(actor).canAllocate)
     throw new AssetManagementError("You do not have permission to return assets.");
   const allocationId = clean(input.allocationId);
-  const condition = clean(input.conditionAtReturn) || "Good";
-  const resultingStatus = clean(input.resultingStatus) || (blocksAssignment(condition) ? "In Repair" : "Available");
-  if (resultingStatus === "Available" && blocksAssignment(condition))
-    throw new AssetManagementError("This device cannot be returned to available stock. Choose In Repair or Lost.");
   const returnedLocation = clean(input.returnedLocation);
-  if (!["Available", "In Repair", "Lost"].includes(resultingStatus))
-    throw new AssetManagementError("Choose a valid resulting status.");
-  if (!assetConditions.has(condition as AssetCondition))
-    throw new AssetManagementError("Choose a valid return condition.");
-  if (["Available", "In Repair"].includes(resultingStatus) && !returnedLocation)
-    throw new AssetManagementError("Choose the inventory location receiving this device.");
   const database = getDb();
   return database.transaction(() => {
     const allocation = database
@@ -3384,6 +3392,18 @@ export function returnAsset(
       )
       .get(allocationId, companyId) as Record<string, unknown> | undefined;
     if (!allocation) throw new AssetManagementError("Active allocation not found.");
+    const device = database.prepare("select health from assets where id=? and company_id=?")
+      .get(allocation.asset_id, companyId) as { health: string } | undefined;
+    const condition = clean(input.conditionAtReturn) || device?.health || clean(allocation.condition_at_assignment);
+    if (!assetConditions.has(condition as AssetCondition))
+      throw new AssetManagementError("Choose a valid return condition.");
+    const resultingStatus = clean(input.resultingStatus) || (blocksAssignment(condition) ? "In Repair" : "Available");
+    if (resultingStatus === "Available" && blocksAssignment(condition))
+      throw new AssetManagementError("This device cannot be returned to available stock. Choose In Repair or Lost.");
+    if (!["Available", "In Repair", "Lost"].includes(resultingStatus))
+      throw new AssetManagementError("Choose a valid resulting status.");
+    if (["Available", "In Repair"].includes(resultingStatus) && !returnedLocation)
+      throw new AssetManagementError("Choose the inventory location receiving this device.");
     const now = new Date().toISOString();
     const returnedAt = clean(input.returnedAt) || now.slice(0, 10);
     if (returnedAt < String(allocation.assigned_at))
@@ -3421,7 +3441,7 @@ export function returnAsset(
       condition,
       returnedLocation,
     });
-    return { id: allocationId, resultingStatus };
+    return { id: allocationId, resultingStatus, condition };
   })();
 }
 

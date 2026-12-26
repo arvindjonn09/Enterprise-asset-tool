@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRightLeft, ArrowUpRight, Boxes, CalendarClock, ChartColumn, ChevronRight, Download,
-  FileClock, FileSpreadsheet, History, Laptop, ListChecks, Mail, Monitor, PackageCheck, Search, ShieldCheck,
+  FileClock, FileSpreadsheet, History, Hourglass, Laptop, ListChecks, Mail, Monitor, PackageCheck, Search, ShieldCheck,
   TriangleAlert, UserPlus, UserRoundSearch, Users, Wrench } from "lucide-react";
 import type { Data } from "../assets/assets-page";
 import { ReportBuilder } from "../assets/report-builder";
@@ -12,6 +12,7 @@ import { SummaryReportBuilder } from "../assets/summary-report-builder";
 import { buildPeopleReportRows } from "@/lib/reporting/people-report";
 import type { SummaryType } from "@/lib/reporting/summary-report";
 import { reports, reportIds, type ReportId } from "@/lib/reporting/operational-options";
+import { LifecycleReport } from "./lifecycle-report";
 import { OperationalReports } from "./operational-reports";
 import { ScheduledInventoryReport } from "./scheduled-inventory-report";
 import "./reports-centre.css";
@@ -19,6 +20,7 @@ import "./reports-centre.css";
 const builders = [
   ["assets", Laptop, "Asset report", "Filter by location, type, brand or model. View one row per device.", "Excel · PDF"],
   ["people", Users, "People report", "Check device counts and see which laptops each employee holds.", "Excel · PDF"],
+  ["lifecycle", Hourglass, "Lifecycle & warranty", "See asset age, warranty cover and missing dates in charts.", "Charts"],
   ["summary", ChartColumn, "Summary report", "Compare asset and employee totals across locations.", "Pivot table · Excel"],
   ["scheduled", CalendarClock, "Scheduled inventory", "Choose recipients, workbook contents and a delivery time.", "Email · Excel"],
 ] as const;
@@ -62,6 +64,7 @@ export function Reports({ data, query, setQuery, isAdmin }: {
       <Link href="/reports" className="rc-back"><ArrowLeft size={17}/>All reports</Link>
       <h1>{operation ? reports[operation].title : builder?.[2]}</h1>
       {operation && <OperationalReports report={operation} canExport={canExport}/>}
+      {section === "lifecycle" && <LifecycleReport assets={data.assets}/>}
       {section === "scheduled" && (isAdmin ? <ScheduledInventoryReport view="report"/> : <p>Administrator access required.</p>)}
       {(section === "assets" || section === "people") && <ReportBuilder type={section} data={data} people={people}/>}
       {section === "summary" && <>

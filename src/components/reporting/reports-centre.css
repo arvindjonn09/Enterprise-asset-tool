@@ -88,3 +88,11 @@
   .rc-dashboard { grid-template-columns:minmax(0,1fr); }
   .rc-chart { padding:12px; }
 }
+
+.rc-kpis { display:grid; gap:14px; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); }
+.rc .rc-kpi { display:grid; gap:4px; align-content:start; }
+.rc-kpi>svg:first-child { color:var(--accent); }
+.rc-kpi>strong { font-size:34px; line-height:1.1; color:var(--text); }
+.rc-kpi>span { font-weight:600; font-size:14px; }
+.rc-kpi>small { color:var(--muted); font-size:13px; }
+.rc-kpi>svg:last-child { width:100%; height:7px; border-radius:4px; margin-top:8px; background:var(--surface-soft); fill:var(--accent); }

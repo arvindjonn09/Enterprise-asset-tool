@@ -157,7 +157,8 @@ export function listOperations(actor: SessionUser) {
       from asset_repair_events events left join users on users.id=events.actor_user_id
       where events.company_id=? order by datetime(events.created_at) desc`).all(companyId),
     handovers: database.prepare(`select handovers.id,handovers.allocation_id as allocationId,assets.name as assetTag,
-      employees.full_name as employeeName,coalesce(employees.work_email,'') as employeeEmail,handovers.status,
+      employees.full_name as employeeName,coalesce(employees.work_email,'') as employeeEmail,
+      case when handovers.status='pending' and allocations.returned_at is not null then 'returned' else handovers.status end as status,
       handovers.expires_at as expiresAt,coalesce(handovers.typed_name,'') as typedName,
       coalesce(handovers.dispute_reason,'') as disputeReason,handovers.responded_at as respondedAt,
       coalesce(handovers.witness_notes,'') as witnessNotes,handovers.version
@@ -477,6 +478,9 @@ export function createHandover(allocationId: string, actor: SessionUser) {
   return { token, expiresAt: expires, email: assignment.email || "" };
 }
 
+const activeLegacyAllocation = `exists (select 1 from asset_allocations a where a.company_id=asset_handovers.company_id
+  and a.id=asset_handovers.allocation_id and a.returned_at is null)`;
+
 export function witnessHandover(input: Record<string, unknown>, actor: SessionUser) {
   const companyId = company(actor);
   const id = clean(input.id);
@@ -486,7 +490,7 @@ export function witnessHandover(input: Record<string, unknown>, actor: SessionUs
   if (!typedName || !notes) throw new AssetManagementError("Employee name and witness notes are required.");
   const now = new Date().toISOString();
   const changed = getDb().prepare(`update asset_handovers set status='witnessed',typed_name=?,witness_notes=?,witnessed_by=?,
-    responded_at=?,updated_at=?,token_hash=null,version=version+1 where id=? and company_id=? and status='pending' and version=?`)
+    responded_at=?,updated_at=?,token_hash=null,version=version+1 where id=? and company_id=? and status='pending' and version=? and ${activeLegacyAllocation}`)
     .run(typedName, notes, actor.id, now, now, id, companyId, version);
   if (!changed.changes) throw new AssetManagementConflictError({ id });
   audit(actor, "handover_witnessed", "handover", id, { typedName, notes });
@@ -502,7 +506,7 @@ export function getPublicHandover(token: string) {
     coalesce(allocations.handover_notes,'') as notes
     from asset_handovers handovers join asset_allocations allocations on allocations.id=handovers.allocation_id
     join asset_employees employees on employees.id=handovers.employee_id join assets on assets.id=allocations.asset_id
-    where handovers.token_hash=?`).get(hash) as Record<string, string> | undefined;
+    where handovers.token_hash=? and allocations.company_id=handovers.company_id and allocations.returned_at is null`).get(hash) as Record<string, string> | undefined;
   if (!row || row.status !== "pending" || row.expiresAt < new Date().toISOString()) throw new AssetManagementError("This handover link is invalid or has expired.");
   return row;
 }
@@ -517,7 +521,7 @@ export function respondToHandover(token: string, input: Record<string, unknown>)
   if (decision === 'disputed' && !reason) throw new AssetManagementError("Explain what is incorrect.");
   const now = new Date().toISOString();
   const changed = getDb().prepare(`update asset_handovers set status=?,typed_name=?,dispute_reason=?,responded_at=?,
-    updated_at=?,token_hash=null,version=version+1 where id=? and status='pending'`)
+    updated_at=?,token_hash=null,version=version+1 where id=? and status='pending' and ${activeLegacyAllocation}`)
     .run(decision, typedName, reason || null, now, now, handover.id);
   if (!changed.changes) throw new AssetManagementError("This handover has already been completed.");
   if (decision === "disputed") notifyOwners(String(handover.companyId), "handover", `Handover disputed: ${handover.assetTag}`, reason, "/handovers", `handover-disputed:${handover.id}`);

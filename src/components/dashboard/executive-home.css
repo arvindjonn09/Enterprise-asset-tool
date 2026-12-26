@@ -217,3 +217,18 @@ html[data-theme='light'] .eo-priorities .st-repair strong { color: var(--st-text
 }
 @media (max-width: 400px) { .eo-panel > header { flex-direction: column; gap: 8px; } .eo-panel header nav { justify-content: flex-start; } }
 @media (max-width: 359px) { .eo-filters { grid-template-columns: minmax(0, 1fr); } }
+
+.eo-regions { list-style: none; margin: 0; padding: 0; }
+.eo-regions a { display: grid; gap: 4px; padding: 10px 6px; border-top: 1px solid var(--rule); border-radius: 6px; color: var(--text); text-decoration: none; }
+.eo-regions a:hover { background: var(--surface-soft); }
+.eo-regions a:hover strong { color: var(--accent); }
+.eo-region-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12px; color: var(--muted); }
+.eo-region-top strong { font-size: 14px; font-weight: 600; color: var(--text); }
+.eo-region-top b { font-size: 14px; color: var(--text); }
+.eo-regions small { color: var(--muted); font-size: 12px; }
+.eo-region-bar { display: block; height: 8px; border-radius: 4px; overflow: hidden; background: var(--surface-soft); margin-top: 4px; }
+.eo-region-bar > span { display: block; height: 8px; background: var(--accent); }
+.eo-region-key { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+.eo-region-key i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.eo-key-assigned { background: var(--accent); }
+.eo-key-stock { background: var(--surface-soft); outline: 1px solid var(--rule); }

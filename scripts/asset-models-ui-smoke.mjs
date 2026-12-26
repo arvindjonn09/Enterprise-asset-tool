@@ -21,7 +21,7 @@ let browser;
 try {
   // A fresh project and environment keep the browser and reference writes away from the running app.
   await mkdir(path.join(project, 'public'), { recursive: true });
-  await Promise.all(['src', 'package.json', 'next.config.ts', 'tsconfig.json', 'postcss.config.mjs', 'public/igt-logo.png', 'public/Back ground.jpg']
+  await Promise.all(['src', 'package.json', 'next.config.ts', 'tsconfig.json', 'postcss.config.mjs']
     .map(name => cp(path.join(root, name), path.join(project, name), { recursive: true })));
   await symlink(path.join(root, 'node_modules'), dependencies, process.platform === 'win32' ? 'junction' : 'dir');
   linked = true;
@@ -89,7 +89,7 @@ try {
   browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined), headless: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await context.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
-  await context.addCookies([{ name: 'asset_session', value: cookie.slice('asset_session='.length), url: origin }]);
+  await context.addCookies([{ name: cookie.split('=')[0], value: cookie.slice(cookie.indexOf('=') + 1), url: origin }]);
   const page = await context.newPage();
   const evidence = path.join(root, '.agent-evidence', 'screenshots', 'monitor-serial-required');
   await mkdir(evidence, { recursive: true });
@@ -205,7 +205,9 @@ try {
   await model.fill('Fixture Model One');
   await add.click();
   await second.getByText('3 models').waitFor();
-  const asset = { action: 'saveAsset', assetType: 'Monitor', brand: brandB, model: 'Fixture Model One',
+  const location = 'Fixture Import Location';
+  assert.equal((await save({ type: 'location', name: location, isDraft: true })).status, 201);
+  const asset = { action: 'saveAsset', assetType: 'Monitor', brand: brandB, model: 'Fixture Model One', location,
     serialNumber: 'FIXTURE-CATALOGUE-MONITOR', status: 'Available', condition: 'Good' };
   const createdAsset = await post(asset);
   assert.equal(createdAsset.status, 201, await createdAsset.clone().text());
@@ -248,8 +250,6 @@ try {
   await page.unroute(origin + '/api/assets?modelCatalogue=1');
   await page.clock.fastForward(2701);
   await panel.getByText('Added Fixture Refresh Failure.', { exact: true }).waitFor({ state: 'hidden' });
-  const location = 'Fixture Import Location';
-  assert.equal((await save({ type: 'location', name: location, isDraft: true })).status, 201);
   const monitor = { assetType: 'Monitor', brand: brandB, location, barcode: 'FIXTURE-MONITOR-BARCODE', status: 'Available' };
   const missingSerial = await post({ action: 'saveAsset', ...monitor });
   assert.equal(missingSerial.status, 400);
@@ -337,9 +337,18 @@ try {
     await panel.screenshot({ path: path.join(evidence, `models-${theme}-${width}.png`), animations: 'disabled' });
   }
   await page.goto(origin + '/assets');
-  await page.getByRole('button', { name: 'Add Asset', exact: true }).click();
+  await page.getByRole('button', { name: 'Add asset', exact: true }).click();
   const addAsset = page.getByRole('dialog');
   await addAsset.locator('select[name="assetType"]').selectOption('Monitor');
+  await addAsset.locator('select[name="brand"]').selectOption(brandB);
+  assert.equal(await addAsset.locator('select[name="model"] option').filter({ hasText: 'Fixture Import Dock' }).count(), 0);
+  const wrongType = await post({ ...asset, model: 'Fixture Import Dock', location, serialNumber: 'FIXTURE-WRONG-TYPE' });
+  assert.equal(wrongType.status, 400);
+  assert.match(await wrongType.text(), /compatible with the selected asset type/);
+  await addAsset.locator('select[name="assetType"]').selectOption('Dock');
+  await addAsset.locator('select[name="model"]').selectOption('Fixture Import Dock');
+  await addAsset.locator('select[name="assetType"]').selectOption('Monitor');
+  assert.equal(await addAsset.locator('[name="model"]').inputValue(), '');
   await addAsset.getByText('Model (optional)', { exact: true }).waitFor();
   assert.ok(await addAsset.locator('input[name="serialNumber"]').evaluate(input => input.required));
   for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]]) {

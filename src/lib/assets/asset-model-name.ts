@@ -34,6 +34,37 @@ export function assetModelKey(value: string) {
   return value.replace(/^ +| +$/g, "").replace(/[A-Z]/g, letter => letter.toLowerCase());
 }
 
+export type AssetModelOption = { brand: string; model: string; category: AssetModelCategory | null };
+
+export function modelOptionsForBrand(options: AssetModelOption[], brand: string) {
+  const selected = assetModelKey(brand);
+  const matches = new Map<string, AssetModelOption>();
+  for (const option of options) {
+    const owner = assetModelKey(option.brand);
+    if (owner && owner !== selected) continue;
+    const key = assetModelKey(option.model);
+    // A brand-specific entry takes precedence over an unbranded legacy entry.
+    if (owner || !matches.has(key)) matches.set(key, option);
+  }
+  return [...matches.values()];
+}
+
+export function modelMatchesAssetType(option: AssetModelOption, brand: string, assetType: string) {
+  const category = option.category || inferAssetModelCategory(option.model, brand);
+  // Older catalogues and devices such as phones may have no category.
+  if (!category) return true;
+  const type = assetModelKey(assetType);
+  return assetModelKey(category) === type ||
+    (category === "Peripheral" && peripheralModelTypes.some(value => assetModelKey(value) === type));
+}
+
+export function compatibleModelNames(options: AssetModelOption[], brand: string, assetType: string) {
+  if (!brand.trim() || !assetType.trim()) return [];
+  return modelOptionsForBrand(options, brand)
+    .filter(option => modelMatchesAssetType(option, brand, assetType))
+    .map(option => option.model).sort((a, b) => a.localeCompare(b));
+}
+
 export function modelNameError(value: string) {
   if (/[\t\r\n\u2028\u2029]/.test(value)) return "Asset model names cannot contain tabs or newlines.";
   if (!value.trim()) return "Enter an asset model name.";

@@ -14,7 +14,7 @@ export function returnLocationDetails(input: Record<string, unknown>) {
   catch { throw new PublicError('Use a valid http or https location link.'); }
   if (facilitiesEmail && (facilitiesEmail.length > 254 || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(facilitiesEmail))) throw new PublicError('Enter a valid facilities email.');
   const hierarchy = ['region', 'country', 'area'].some(key => key in input)
-    ? {region: text('region') || 'APAC', country: text('country'), area: text('area')} : null;
+    ? {region: text('region'), country: text('country'), area: text('area')} : null;
   if (hierarchy && Object.values(hierarchy).some(value => value.length > 100)) throw new PublicError('Region, country and state / place must be 100 characters or fewer.');
   if (hierarchy?.area && !hierarchy.country) throw new PublicError('Enter a country before adding a state / place.');
   return { address, link, facilitiesEmail, isDraft, ...(hierarchy || {}) };

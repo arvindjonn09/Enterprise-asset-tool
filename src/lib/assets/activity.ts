@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3";
 import { activityTimestamp } from "./activity-time.ts";
 import type { ActivityFilters, ActivityResult, ActivityRow, Change } from "./activity-filters.ts";
-import type { Geography } from "../dashboard/location-summary.ts";
+import { siteRegionLabel, type Geography } from "../dashboard/location-summary.ts";
 
 type EventRow = Record<string,string>;
 const assetFields = [
@@ -135,7 +135,7 @@ export function activityPage(database:Database.Database, companyId:string, canAu
   const statement = database.prepare(limited ? sql + " limit ? offset ?" : sql);
   if (limited) params.push(size + 1, offset);
   const result:ActivityResult = {rows:[],more:false,total:0,actions:[],actors:[],sites:[],assigned:0,returned:0,decommissioned:0};
-  const sites = new Map(hierarchy.map(site => [site.location.toLowerCase(),site]));
+  const sites = new Map(hierarchy.map(site => [site.location.toLowerCase(),{...site, region:siteRegionLabel(site)}]));
   const actors = new Set<string>(), actions = new Set<string>();
   for (const event of statement.iterate(...params) as Iterable<EventRow>) {
     const row = present(event);
@@ -143,7 +143,7 @@ export function activityPage(database:Database.Database, companyId:string, canAu
       actors.add(row.actorName);
       actions.add(row.action);
       const key = row.location.toLowerCase();
-      if (!sites.has(key)) sites.set(key,{location:row.location,region:"",country:"",area:""});
+      if (!sites.has(key)) sites.set(key,{location:row.location,region:"Unclassified",country:"",area:""});
       const geo = sites.get(key)!;
       if ((filters.actor && filters.actor !== row.actorName) || (filters.action && filters.action !== row.action)
         || (filters.category !== "All" && filters.category !== row.category)

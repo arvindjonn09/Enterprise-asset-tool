@@ -11,6 +11,7 @@ import {overviewQuery,readOverviewScope,type OverviewMode} from "@/lib/dashboard
 import {laptopDemand,laptopGaps,equipmentReadiness,overviewSnapshot,geographyFor,inScope,type OverviewData,type Scope} from "./executive-overview";
 import {matchesOverviewScope,overviewAssetTypes,overviewGeographies,overviewLocationSummary,overviewRegions,overviewCountry,overviewGeography,overviewOptions,overviewState,type LocationSummaryType} from "@/lib/dashboard/location-summary";
 import {warrantyDue,getWarrantySummary,sydneyDate} from "./warranty-summary";
+import {regionSummary} from "@/lib/dashboard/region-summary";
 import "./executive-home.css";
 
 type Onboarding={id:string;employeeId:string;employeeName:string;joiningDate:string;laptopType:string;location:string;status:string;missingFields:string;assetTag:string};
@@ -44,11 +45,11 @@ const isScope=(value:unknown):value is Scope=>{const v=value as Scope;return !!v
 function Count({value,format=whole}:{value:number;format?:(n:number)=>string}){
   return <span>{format(value)}</span>;
 }
-function Card({title,subtitle,links,children,className=""}:{title:ReactNode;subtitle?:string;links:Array<[string,string]>;children:ReactNode;className?:string}){
-  return <div className={`eo-panel ${className}`}><header><div><h3>{title}</h3>{subtitle&&<p>{subtitle}</p>}</div><nav>{links.map(([href,label])=><Link key={href} href={href} aria-label={`${label}: ${typeof title==="string"?title:""}`}>{label}<ArrowUpRight size={14}/></Link>)}</nav></header>{children}</div>;
+function Card({title,subtitle,links,children,className="",newTab=false}:{title:ReactNode;subtitle?:string;links:Array<[string,string]>;children:ReactNode;className?:string;newTab?:boolean}){
+  return <div className={`eo-panel ${className}`}><header><div><h3>{title}</h3>{subtitle&&<p>{subtitle}</p>}</div><nav>{links.map(([href,label])=><Link key={href} href={href} {...(newTab?{target:"_blank",rel:"noopener"}:{})} aria-label={`${label}: ${typeof title==="string"?title:""}`}>{label}<ArrowUpRight size={14}/></Link>)}</nav></header>{children}</div>;
 }
 
-export function ExecutiveHome({data,open,isAdmin=false,mode="asset"}:{data:OverviewData;open?:(value:string)=>void;isAdmin?:boolean;mode?:OverviewMode}){
+export function ExecutiveHome({data,open,mode="asset"}:{data:OverviewData;open?:(value:string)=>void;isAdmin?:boolean;mode?:OverviewMode}){
   const router=useRouter();
   const pathname=usePathname();
   const searchParams=useSearchParams();
@@ -89,7 +90,7 @@ export function ExecutiveHome({data,open,isAdmin=false,mode="asset"}:{data:Overv
   const hierarchy=data.referenceData?.locationHierarchy||[];
   const allLocations=[...new Set([...(data.referenceData?.locations||[]),...data.assets.map(row=>row.location),...data.employees.map(row=>row.location||"")])];
   const geography=mode==="user"?overviewGeographies(data):allLocations.map(site=>overviewGeography(geographyFor(site,hierarchy)));
-  const regions=overviewRegions(geography.map(row=>row.region));
+  const regions=overviewRegions([...geography.map(row=>row.region),"Unclassified"]);
   const countries = overviewOptions(geography.filter(row => matchesOverviewScope(row, {...defaultLocationScope, region: scope.region})), "country");
   const stateRows = geography.filter(row => matchesOverviewScope(row, {...scope, area: "", site: ""}));
   const areas = overviewOptions(stateRows, "area");
@@ -98,6 +99,7 @@ export function ExecutiveHome({data,open,isAdmin=false,mode="asset"}:{data:Overv
     || (scope.area && stateRows.find(row => matchesOverviewScope(row, {...scope, site: ""}))?.area) || scope.area;
   const sites=mode==="user"?[...new Map(geography.filter(row=>matchesOverviewScope(row,{...scope,site:""})).map(row=>[row.location,row])).values()]:geography.filter(row=>inScope(row.location,hierarchy,{...scope,site:""}));
   const warranty=getWarrantySummary(s.assets,today);
+  const regionRows=regionSummary(data);
   const scoped=Boolean(scope.region||scope.country||scope.area||scope.site);
   const scopeName=scope.site||selectedArea||selectedCountry||scope.region||"All regions";
   const stamp=now?new Intl.DateTimeFormat("en-AU",{weekday:"long",day:"numeric",month:"long",year:"numeric",hour:"numeric",minute:"2-digit",timeZone:"Australia/Sydney",timeZoneName:"short"}).format(now):"Loading snapshot…";
@@ -202,12 +204,17 @@ export function ExecutiveHome({data,open,isAdmin=false,mode="asset"}:{data:Overv
         <div className="eo-minis"><Link href="/assets"><strong><Count value={s.total}/></strong><span>Total assets</span></Link><Link href="/allocations" className="eo-blue"><strong>{s.deployed===null?"—":<Count value={s.deployed} format={percent}/>}</strong><span>Deployment rate</span></Link>
           <Link href="/assets" className="eo-green"><strong><Count value={s.available}/></strong><span>Ready to allocate</span></Link><Link href="/repairs" className="eo-amber"><strong><Count value={s.attention}/></strong><span>Repair, lost or stolen</span></Link></div>
       </Card>
-      <Card title="Lifecycle & warranty" subtitle="Replacement planning" links={[["/reports","Reports"]]}>
-        <div className="eo-minis"><div><strong>{now?aged.toLocaleString():"…"}</strong><span>Aged 4+ years</span></div><div><strong>{now?warranty.out.toLocaleString():"…"}</strong><span>Out of warranty</span></div><div><strong>{s.missingWarranty.toLocaleString()}</strong><span>No warranty date</span></div><div><strong>{undated.toLocaleString()}</strong><span>No purchase date</span></div></div>
+      <Card title="Lifecycle & warranty" subtitle="Replacement planning" newTab links={[["/reports/lifecycle","Reports"]]}>
+        <div className="eo-minis"><Link href="/reports/lifecycle" target="_blank" rel="noopener"><strong>{now?aged.toLocaleString():"…"}</strong><span>Aged 4+ years</span></Link><Link href="/reports/lifecycle" target="_blank" rel="noopener"><strong>{now?warranty.out.toLocaleString():"…"}</strong><span>Out of warranty</span></Link><Link href="/reports/lifecycle" target="_blank" rel="noopener"><strong>{s.missingWarranty.toLocaleString()}</strong><span>No warranty date</span></Link><Link href="/reports/lifecycle" target="_blank" rel="noopener"><strong>{undated.toLocaleString()}</strong><span>No purchase date</span></Link></div>
       </Card>
-      <Card title={`Sites in ${scopeName}`} subtitle="Assets · needing attention" links={[[isAdmin?"/admin":"/assets","All sites"]]}>
-        {list(s.sites.slice(0,5).map(site=>({key:[site.country,site.area,site.name].join("|"),href:"/assets",title:site.name,detail:`${site.area} · ${site.total.toLocaleString()} assets`,pill:site.attention.toLocaleString(),tone:site.attention?"eo-pill-warn":"eo-pill-ok"})))}
-        {!s.sites.length&&<p className="eo-empty">No inventory recorded in this scope.</p>}
+      <Card title="Regions" subtitle="Users and devices by region" newTab links={[["/overview/regions","All regions"]]}>
+        <ul className="eo-regions">{regionRows.regions.slice(0,6).map(region=><li key={region.name}><Link href="/overview/regions" target="_blank" rel="noopener">
+          <span className="eo-region-top"><strong>{region.name}</strong><span><b>{region.devices.toLocaleString()}</b> devices</span></span>
+          <small>{region.users.toLocaleString()} users · {region.fullTime.toLocaleString()} full-time · {region.contractor.toLocaleString()} contractors</small>
+          <span className="eo-region-bar" aria-hidden="true"><span style={{width:`${region.devices?Math.round(100*region.assigned/region.devices):0}%`}}/></span>
+          <span className="eo-region-key"><span><i className="eo-key-assigned"/>{region.assigned.toLocaleString()} assigned</span><span><i className="eo-key-stock"/>{region.inStock.toLocaleString()} in stock</span></span>
+        </Link></li>)}</ul>
+        {!regionRows.regions.length&&<p className="eo-empty">No employees or devices recorded yet.</p>}
       </Card>
     </div></details></>,
     laptops:<LocationReport key={JSON.stringify(scope)} data={data} scope={scope}/>,
@@ -279,7 +286,7 @@ function LocationReport({data,scope}:{data:OverviewData;scope:Scope}){
   const [locationType,setLocationType]=useState<LocationSummaryType>("assets");
   const [locationAssetType,setLocationAssetType]=useState("");
   const locationGeographies=overviewGeographies(data).filter(row=>matchesOverviewScope(row,scope));
-  const locationRegions=overviewRegions(locationGeographies.map(row=>row.region));
+  const locationRegions=overviewRegions([...locationGeographies.map(row=>row.region),"Unclassified"]);
   const locationCountries = overviewOptions(locationGeographies.filter(row => matchesOverviewScope(row, {...defaultLocationScope, region: locationScope.region})), "country");
   const locationStates = overviewOptions(locationGeographies.filter(row => matchesOverviewScope(row, {...locationScope, area: "", site: ""})), "area");
   const locationPlaces=[...new Set(locationGeographies.filter(row=>matchesOverviewScope(row,{...locationScope,site:""})).map(row=>row.location))].sort();
@@ -324,7 +331,7 @@ function LocationReport({data,scope}:{data:OverviewData;scope:Scope}){
 
 function PurchaseValue({assets}:{assets:OverviewData["assets"]}){
   const money=new Map<string,{minor:number;recorded:number}>();
-  for(const asset of assets){const minor=Number(asset.purchasePriceMinor);if(minor>0&&Number.isFinite(minor)&&/^[A-Z]{3}$/.test(asset.purchaseCurrency||"")){const sum=money.get(asset.purchaseCurrency!)||{minor:0,recorded:0};sum.minor+=minor;sum.recorded++;money.set(asset.purchaseCurrency!,sum);}}
+  for(const asset of assets){const minor=Number(asset.purchasePriceMinor);if(asset.purchasePriceMinor!=null&&asset.purchasePriceMinor!==""&&minor>=0&&Number.isFinite(minor)&&/^[A-Z]{3}$/.test(asset.purchaseCurrency||"")){const sum=money.get(asset.purchaseCurrency!)||{minor:0,recorded:0};sum.minor+=minor;sum.recorded++;money.set(asset.purchaseCurrency!,sum);}}
   return <div className="eo-money-block"><h4>Recorded purchase value</h4><div className="eo-money">{[...money].map(([currency,sum])=><div key={currency}><span>{currency}</span><strong>{new Intl.NumberFormat("en-AU",{style:"currency",currency,maximumFractionDigits:0}).format(sum.minor/100)}</strong><small>{sum.recorded} assets with a recorded cost</small></div>)}</div>
     <p className="eo-footnote">{money.size?"Currencies are kept separate. These are historical costs, not current value or a replacement budget.":"No purchase values with a recorded currency in this scope."}</p></div>;
 }

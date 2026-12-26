@@ -47,7 +47,22 @@ try {
   database.prepare("update assets set status='Assigned' where id in ('asset-current','asset-long')").run();
   database.prepare('insert into companies(id,name,slug,status,created_at,updated_at) values(?,?,?,?,?,?)').run('foreign-company', 'QA other company', 'qa-employee-column-other', 'active', now, now);
   database.prepare("insert into assets(id,company_id,name,type,status,created_at,updated_at) values('foreign-asset','foreign-company','QA-FOREIGN','Laptop','Available',?,?)").run(now, now);
+  database.prepare("update asset_employees set manager_employee_id='former' where id='current'").run();
+  database.prepare("update asset_employees set work_email='manager@example.test' where id='former'").run();
+  database.prepare("update assets set purchase_price_minor=0 where id='asset-free'").run();
+  database.prepare("update assets set purchase_price_minor=1200 where id='asset-long'").run();
+  const spending = await (await get('/api/reports/vendor-spend?currency=AUD')).json();
+  assert.equal(spending.data[0].averagePurchasePriceMinor, 600);
+  const post = body => fetch(origin + '/api/assets', {
+    method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const incompatible = await post({ action: 'saveAsset', assetType: 'Laptop', brand: 'Dell', model: 'UltraSharp U2723QE',
+    serialNumber: 'QA-MISMATCH', location: 'Warehouse', condition: 'Good', status: 'Available' });
+  assert.equal(incompatible.status, 400);
+  assert.match((await incompatible.json()).error, /compatible with the selected asset type/);
   const data = await (await get('/api/assets')).json();
+  assert.equal(data.assets.find(asset => asset.id === 'asset-free').purchasePriceMinor, '0');
+  assert.equal(data.assets.find(asset => asset.id === 'asset-current').purchasePriceMinor, null);
   assert.equal(data.assets.length, 4); assert.equal(data.allocations.length, 4);
   assert.ok(data.assets.every(asset => asset.assetOwner === 'QA Business Owner'), 'Ownership API data remains unchanged');
   assert.equal(data.assets.find(asset => asset.id === 'asset-free').place, 'Office');
@@ -57,6 +72,7 @@ try {
   try {
     const context = await browser.newContext(); const separator = cookie.indexOf('='); await context.addCookies([{ name: cookie.slice(0, separator), value: cookie.slice(separator + 1), url: origin }]);
     const page = await context.newPage(); const errors = []; page.on('pageerror', error => errors.push(error.message));
+    await context.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
     await page.goto(origin + '/assets');
     const employeeHeader = page.getByRole('columnheader', { name: 'Employee', exact: true }); await employeeHeader.waitFor();
     assert.equal(await page.getByRole('columnheader', { name: 'Asset Owner', exact: true }).count(), 0);
@@ -78,6 +94,44 @@ try {
       await page.setViewportSize({ width, height }); await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
       await employeeHeader.scrollIntoViewIfNeeded(); await table.locator('..').screenshot({ path: path.join(evidence, `employee-table-${theme}-${width}.png`) });
     }
+    const dialog = page.getByRole('dialog');
+    await page.getByRole('button', { name: 'Add asset', exact: true }).first().click();
+    await dialog.locator('[name=assetType]').selectOption('Monitor');
+    await dialog.getByRole('button', { name: 'Confirm' }).click();
+    await dialog.getByRole('alert').filter({ hasText: /serial number/i }).waitFor();
+    await dialog.locator('[name=serialNumber]').fill('QA-CORRECTED');
+    assert.equal(await dialog.getByRole('alert').filter({ hasText: /serial number/i }).count(), 0);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await page.goto(origin + '/allocations');
+    for (const [action, field, value, condition] of [
+      ['Assign asset', 'assetId', 'asset-free', 'conditionAtAssignment'],
+      ['Return asset', 'allocationId', 'active-current', 'conditionAtReturn'],
+    ]) {
+      await page.getByRole('button', { name: action, exact: true }).first().click();
+      await dialog.locator(`select[name="${field}"]`).selectOption(value);
+      const select = dialog.locator(`select[name="${condition}"]`);
+      assert.equal(await select.inputValue(), 'Good');
+      await select.selectOption('Fair');
+      const confirm = dialog.getByRole('checkbox', { name: 'Confirm condition change' });
+      assert.equal(await confirm.evaluate(input => input.checkValidity()), false);
+      await confirm.check();
+      await select.selectOption('Good');
+      assert.equal(await confirm.count(), 0);
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+    }
+    await page.goto(origin + '/employees');
+    await page.getByRole('row').filter({ hasText: 'Alex Morgan' }).getByRole('button', { name: 'Offboard' }).click();
+    await dialog.locator('[name=ticketNumber]').fill('QA-OFF');
+    await dialog.locator('[name=requestedBy]').selectOption('Employee');
+    await dialog.locator('[name=endDate]').fill('2027-01-31');
+    const saved = page.waitForResponse(res => res.url() === origin + '/api/assets' && res.request().method() === 'POST');
+    await dialog.getByRole('button', { name: /Start Offboarding/ }).click();
+    const result = await saved;
+    assert.ok(result.ok(), await result.text());
+    assert.equal(database.prepare("select status from asset_employees where id='current'").pluck().get(), 'Offboarding');
+    console.log('PASS: offboarding, condition defaults and confirmation, missing and zero costs.');
+    await page.goto(origin + '/assets');
+    await employeeHeader.waitFor();
     database.prepare("update users set role='read_only' where id=?").run(user.id);
     await page.reload(); await employeeHeader.waitFor(); await check('QA-CURRENT', 'Alex Morgan');
     assert.equal(await table.getByRole('button', { name: 'Edit', exact: true }).count(), 0, 'Read-only role remains unable to edit');

@@ -1,5 +1,4 @@
-import { locationRegions } from "@/lib/assets/location-address";
-import { employeeGeography, overviewCountry, locationStateName, type Geography } from "@/lib/dashboard/location-summary";
+import { employeeGeography, reportRegion, overviewCountry, locationStateName, type Geography } from "@/lib/dashboard/location-summary";
 
 export const peopleReportEmploymentTypes = ["Full-time", "Contractor"] as const;
 
@@ -81,12 +80,8 @@ export const peopleReportColumns = [
   "Current device count",
 ] as const;
 
+export { reportRegion };
 export const peopleReportCountry = overviewCountry;
-
-export function reportRegion(value: string) {
-  const region = value.trim();
-  return Object.keys(locationRegions).find(key => key.toLowerCase() === region.toLowerCase()) || region || "Unclassified";
-}
 
 export const peopleReportState = locationStateName;
 

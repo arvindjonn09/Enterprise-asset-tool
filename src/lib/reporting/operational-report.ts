@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 import { repairCurrencySql } from "../../core/database/migrations/repair-currency.ts";
-import { employeeGeography, type Geography } from "../dashboard/location-summary.ts";
+import { employeeGeography, reportSite, type Geography } from "../dashboard/location-summary.ts";
 import { sydneyDate } from "../../components/dashboard/warranty-summary.ts";
 import { dateRange, filterFields, reports, validDate, type Options, type ReportId } from "./operational-options.ts";
 
@@ -15,8 +15,8 @@ const assetColumns = `a.name as "Asset tag", a.type as Type, coalesce(a.brand,''
 function reportRows(db:Database.Database, company:string, report:ReportId, today:string, financial:boolean, hierarchy:Geography[]):Row[] {
   const sites = new Map(hierarchy.map(s=>[siteKey(s.location),s]));
   const geo = (site:string) => {
-    const g = sites.get(siteKey(site));
-    return {Region:g?.region || missing,Country:g?.country || missing,State:g?.area || missing,Site:g?.location || site || missing};
+    const g = reportSite(site, sites.get(siteKey(site)));
+    return {Region:g.region,Country:g.country,State:g.state,Site:g.location};
   };
   if (report==="repairs") {
     const costs = financial ? ",r.cost_minor/100.0 as Cost,"+repairCurrencySql("r")+" as Currency" : "";
@@ -144,7 +144,7 @@ function reportRows(db:Database.Database, company:string, report:ReportId, today
   if (report==="stock") {
     for (const {site} of demand.values()) stockRow(site,"Laptop");
     for (const row of stock.values()) {
-      const key=row.Site===missing?"":siteKey(String(row.Site));
+      const key=row.Site==="Location not recorded"?"":siteKey(String(row.Site));
       if (row.Type==="Laptop") {
         row.Demand=demand.get(key)?.count || 0;
         if (key && sites.has(key)) row.Shortfall=Math.max(0,row.Demand-Number(row.Available));

@@ -4,6 +4,6 @@ import { reportIds } from "@/lib/reporting/operational-options";
 
 export default async function ReportPage({ params }: { params: Promise<{ section: string }> }) {
   const { section } = await params;
-  if (!["assets", "people", "summary", "scheduled", "ageing", ...reportIds].includes(section)) notFound();
+  if (!["assets", "people", "summary", "lifecycle", "scheduled", "ageing", ...reportIds].includes(section)) notFound();
   return <AssetModulePage view="reports" />;
 }
