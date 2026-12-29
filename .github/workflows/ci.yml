@@ -48,6 +48,10 @@ jobs:
       - name: TypeScript validation
         run: npx tsc --noEmit
 
+      # Most browser tests use Playwright Chromium; the lifecycle test uses Microsoft Edge.
+      - name: Install test browsers
+        run: npx playwright install --with-deps chromium msedge
+
       - name: Run automated tests
         run: npm test
 
