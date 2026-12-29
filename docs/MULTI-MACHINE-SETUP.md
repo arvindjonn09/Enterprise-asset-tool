@@ -4,8 +4,8 @@ This repo is the code-only, de-branded enterprise edition of the asset managemen
 
 | Machine | Role |
 | --- | --- |
-| **Source machine** (has the original app) | An automated job copies the original app's changes into this repo, checks them and pushes to `main` once a day. |
-| **Any other machine** | Clone, build, edit and push. This is where the enterprise-only work happens. |
+| **Source machine** (has the original app) | An automated job copies the original app's changes into this repo, checks them and pushes them to a `sync-<date>` branch once a day. Someone then merges that branch through a pull request. |
+| **Any other machine** | Clone, build, edit and push a branch. This is where the enterprise-only work happens. |
 
 The sync job is not part of this repo. It lives on the source machine, so nothing here refers to the original app's location.
 
@@ -41,22 +41,22 @@ The sync job is not part of this repo. It lives on the source machine, so nothin
 
 ## 3. Day-to-day workflow on the other machine
 
-1. `git pull` first, always. The sync job pushes to `main` every day.
-2. Work on a branch for anything larger than a small fix, and push the branch.
+1. `git pull` first, always.
+2. Work on a branch and push it. `main` is protected: changes go in through a pull request, and the **Code Validation** and **Security Audit** checks must pass.
 3. Run lint, type-check and the smokes for the area you changed before pushing. Run `npm run build` for larger changes.
-4. If you push straight to `main`, pull again just before pushing.
+4. Merge the open `sync-<date>` pull request regularly. Until it is merged, each daily run adds to the same branch. Do not delete that branch before merging it: the job stops if you do.
 
-**How the sync job treats your edits.** Each day it first pulls `main`, then applies the original app's changes. A file you have not touched is simply updated. A file changed both by you here and in the original is three-way merged against the version recorded at the last sync; only a clean merge is used. If the merge conflicts, the job **skips that file** and records it in its log, and someone has to merge it by hand. A skipped file can stop the whole run if the newly synced code depends on it, because nothing is pushed unless the checks pass. Prefer new files and modules for enterprise-only work, and keep edits to the large shared files (`src/components/assets/assets-page.tsx`, `src/lib/assets/asset-management.ts`, `src/app/api/assets/route.ts`) small.
+**How the sync job treats your edits.** Each day it starts from the latest `main` (or, if the last sync branch is not merged yet, from that branch with `main` merged in), then applies the original app's changes. A file you have not touched is simply updated. A file changed both by you here and in the original is three-way merged against the version recorded at the last sync; only a clean merge is used. If the merge conflicts, the job **skips that file** and records it in its log, and someone has to merge it by hand. A skipped file can stop the whole run if the newly synced code depends on it, because nothing is pushed unless the checks pass. Prefer new files and modules for enterprise-only work, and keep edits to the large shared files (`src/components/assets/assets-page.tsx`, `src/lib/assets/asset-management.ts`, `src/app/api/assets/route.ts`) small.
 
-The job stops without pushing if the checks fail, a company name appears in the copied code, dependencies in `package.json` differ from the original, or `main` has diverged. In those cases a human has to resolve it.
+The job stops without pushing if the checks fail, a company name appears in the copied code, dependencies in `package.json` differ from the original, `main` conflicts with the open sync branch, or the enterprise folder is on any other branch or has uncommitted changes. In those cases a human has to resolve it.
 
 ## 4. What the sync job does, step by step
 
-1. Pulls `origin/main` (fast-forward only) and requires a clean working tree.
+1. Requires a clean working tree, then checks out the unmerged sync branch if there is one, or an up-to-date `main`.
 2. Copies source files changed since its last run, replacing product-name prefixes with the generic names and applying a few reviewed fixes. It never copies data, env files, keys, databases, brand images or seed/purge scripts.
 3. Scans the copied files for company terms. Any hit aborts the run and rolls back.
 4. Runs `npm run lint`, `npx tsc --noEmit`, `npm run build`, then the smokes it can confirm use a temporary database. It skips and logs any it cannot confirm.
-5. Commits and pushes to `main` only if all of that passes, then verifies the remote matches.
+5. Commits and pushes the sync branch only if all of that passes, then verifies the remote matches. It never pushes to `main` and does not open the pull request; its result file has the link.
 
 ## 5. What has changed so far
 
@@ -71,6 +71,7 @@ The job stops without pushing if the checks fail, a company name appears in the 
 | 2026-12-05 | `npm test` no longer calls `test:pilot`, which the 2026-12-03 sync referenced but no script defines; if a later sync re-adds it, `npm test` fails again until the pilot smoke is brought over. `authorization-smoke` now clears `ASSETS_ORGANISATION_NAME`, because smokes that start `next dev` also load the developer's `.env.local`. |
 | 2026-12-24 | Synced three weeks of original-app changes, hand-merging 11 files. Admin pages now use the original's Admin Centre frame (its own sidebar) instead of `AppShell`, so the workspace top bar and theme toggle are not shown there. The handover form keeps the enterprise combobox and adds the original's review-email flow. Dispatch emails are now reviewed before sending. Import templates for Dock, Keyboard, Laptop and Monitor were updated. Added neutral `public/icon-192.png` and `icon-512.png` generated from `logo.png`; replace them with real product icons. |
 | 2026-12-25 | Merged `rnd/baseline-48e6185`. Devices in Unusable or Not working condition can no longer be assigned, bulk-assigned, imported to an employee or dispatched, and cannot be returned to available stock (choose In Repair or Lost). After a repair is completed, edit the condition of the device before assigning it. Adds `rnd-handoff/` (R&D agent definitions and notes, not used by the app). |
+| 2026-12-29 | Synced the original app, hand-merging 4 files: vendor employees use a country, contractors may omit a reporting manager until 10 January 2027, and asset assignment emails can be paused. Updated vulnerable packages (Next.js 16.5.3, `@azure/msal-node` 7, `nodemailer` 10.6.11). Microsoft sign-in now passes the expected nonce, which `msal-node` 7 requires; test it against a real tenant before going live. CI installs the browsers the tests need. The daily sync pushes a branch instead of `main`. |
 
 ## 6. Known gaps
 
