@@ -50,15 +50,15 @@
     "test:backup-encryption": "node scripts/backup-encryption-smoke.mjs"
   },
   "dependencies": {
-    "@azure/msal-node": "^6.0.0",
+    "@azure/msal-node": "^7.2.5",
     "@tesseract.js-data/eng": "^1.0.0",
     "@zxing/library": "^0.23.0",
     "bcryptjs": "3.0.3",
     "better-sqlite3": "12.11.1",
     "lucide-react": "1.33.0",
     "motion": "^12.43.0",
-    "next": "16.3.8",
-    "nodemailer": "10.0.13",
+    "next": "16.5.3",
+    "nodemailer": "10.6.11",
     "pdfjs-dist": "6.4.299",
     "react": "19.2.8",
     "react-dom": "19.2.8",
@@ -76,7 +76,7 @@
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.4",
     "eslint": "9.39.5",
-    "eslint-config-next": "16.3.8",
+    "eslint-config-next": "16.5.3",
     "playwright": "1.62.1",
     "tailwindcss": "4.3.3",
     "typescript": "6.0.3"

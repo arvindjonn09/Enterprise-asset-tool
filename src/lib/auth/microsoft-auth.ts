@@ -88,6 +88,7 @@ export async function completeMicrosoftLogin(code: string, state: string, cookie
     scopes: ['openid', 'profile', 'email'],
     redirectUri: setting('MICROSOFT_SSO_REDIRECT_URI'),
     codeVerifier: expected.verifier,
+    nonce: expected.nonce,
   });
   const claims = (result.idTokenClaims || {}) as Record<string, unknown>;
   if (claims.nonce !== expected.nonce) throw new AuthError('Microsoft sign-in nonce did not match.');
