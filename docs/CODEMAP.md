@@ -205,6 +205,8 @@ User Section 2 uses dashboard/workforce-overview.tsx and lib/dashboard/workforce
 `src/app/(pages)/overview/page.tsx` reads `view=user` and passes the mode through the asset wrapper to the shared `ExecutiveHome` header. `region`, `country`, `area`, and `site` query parameters preserve header geography across modes and shared links; browser preferences supply defaults only when geography parameters are absent. Mode/filter changes use router.replace without scrolling. The asset body remains in `executive-home.tsx`; `src/components/dashboard/user-overview.tsx` renders user priorities, workforce charts, device coverage, and the explicitly unconnected accounts/access panel. `GET /api/overview/users/priorities` uses the existing view_asset_management permission and company-scoped data access in `src/lib/dashboard/user-priorities-data.ts`; no export permission is needed for dashboard counts. With a selected region, response `regions`/`byRegion` keys are country columns; without one they are region columns. All header geographic filters constrain counts. `src/lib/dashboard/user-priorities.ts` validates periods, builds counts, and sums columns in the client. Due covers today through today+1/7/14/30 inclusively, unfinished overdue work ignores that window; company timezone defines today. Completed/transferred onboarding and completed offboarding are excluded. Styling reuses the existing eo-tabs, panels, table and pills. Each due/overdue figure links to its work list with period, header scope and region/country column. `src/components/dashboard/use-priority-filter.tsx` resolves matching request IDs through the same company-scoped priorities API (`priority`, `work`, `column`); `priorityMatches` is shared by counts and drill-down. Filtered offboarding includes both received and holding requests; both lists provide Clear priority filter and loading/error/empty states. Checks: `node scripts/user-priorities-smoke.mjs`; `node scripts/user-overview-ui-smoke.mjs`.
 Browser/API check: `node scripts/user-overview-ui-smoke.mjs` creates a fresh temporary database and isolated Next output, disables operational mail, and checks URL filters/history, keyboard mode switching, shared-header identity, cancellation/loading dimensions, returned allocations, permissions and responsive light/dark screenshots. Disposable output is retained for diagnosis.
 
+Vendor employees (Administration → Contacts & couriers) are saved with a country, chosen from the countries on saved locations and validated in `saveReferenceItem`. `listTaxonomy` returns `vendorEmployees: {name, country}` to the Administration list, the employee form and onboarding transfer. Older records hold a site name and read as that site's country; they are not rewritten.
+
 In Administration → Locations, pressing Enter in (or leaving) the postal address field fills recognised geography through `geographyFromAddress` and, when the link field is empty or was autofilled, a Google Maps search link. Shift+Enter adds a line. The existing place name stays attached to saved sites. `location-reference.json` uses [UN M49](https://unstats.un.org/unsd/methodology/m49/overview/) country and area codes. APAC covers Asia outside Western Asia, plus Oceania. EMEA covers Europe, Africa and Western Asia. NA follows Northern America and LATAM follows Latin America and the Caribbean. Taiwan is included in APAC and Kosovo in EMEA. Antarctica has no business region. NA and LATAM keep the stored `N-America` and `L-America` keys. First-level subdivision names and codes come from [Unicode CLDR 48](https://github.com/unicode-org/cldr/tree/release-48/common), with the [Unicode licence](../public/vendor/location-data-LICENSE.txt). Addresses are parsed locally. Incomplete or ambiguous geography can be supplied in the form.
 The overview page selects view="overview". The asset wrapper supplies workspace
 and permission props; assets-page.tsx loads /api/assets and passes data to
@@ -252,6 +254,13 @@ reporting manager (insertReportingManager, needs canAllocate). HR codes are stor
 company_code, work_location_code, corp_state, corp_country. No onboarding
 requests are created. Employee imports accept up to 2,000 rows; asset and desktop
 register imports remain capped at 1,000. Covered by test:lifecycle.
+Contractors can be added without a reporting manager through 10 January 2027
+(Sydney time). From 11 January, `saveEmployee` requires a manager for contractors
+and HR imports require a unique Supervisor Name match when no manager is saved.
+Onboarding transfer also checks the organisation's reporting managers by email
+when the contractor's manager has no matching employee record.
+The picker and server share `contractorManagerOptional`. Check with
+`MANAGER_UI_CHECK=1 npm run test:lifecycle` in an isolated copy.
 Employee forms use `assets/reporting-manager-picker.tsx` (one type-ahead datalist over managers and
 eligible employees; hidden `reportingManagerId`) to pick a manager or
 enter a new manager name/email. `saveEmployee` reuses a matching company
@@ -294,6 +303,13 @@ The employee confirmation draft in Handovers also offers **Send directly**. `sen
 Dispatch creation, editing and completion and grouped handover creation and reissue offer an authenticated copy-and-paste flow through OutlookEmailDialog. These screens opt into draftOnly on their existing write commands. That mode reuses the existing mail templates, skips server delivery and leaves automatic delivery status unchanged. Dispatch completion prepares shipment, employee confirmation and staff drafts where recipients exist. Only the employee draft includes the confirmation link. The reviewHandoverStaffEmail command can reopen the staff copy without changing the link. Reissuing a handover link invalidates the previous link. Draft responses are private and no-store. The OutlookEmailDialog send link attempts the Outlook app first. If the page stays active, it attempts to open Outlook on the web in a separate tab. The direct web link is always available if a browser prompt or pop-up setting interrupts the handoff. Both links omit email data. The test:dispatch suite covers manual and automatic paths.
 
 ### Handovers
+Administration → Organisation Settings → Email notifications controls automatic
+employee confirmation links for newly issued handovers. The company setting
+`assignmentEmailsEnabled` defaults to On and is saved through PUT /api/settings.
+`notifyIssuedHandover` records paused deliveries as link_not_sent and sends
+staff copies. Skipped links are never queued. Manual sends and reissues stay
+available. Covered by `npm run test:dispatch`.
+
 One grouped handover per issue: asset_handover_requests + asset_handover_items
 (allocations) + asset_handover_events (immutable history), schema in
 src/core/database/migrations/handover-requests.ts. issueHandover groups

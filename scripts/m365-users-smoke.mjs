@@ -177,7 +177,8 @@ try {
  assert.equal(db.prepare('select count(*) from asset_employees where entra_object_id=?').pluck().get(active),1);
  assert.equal(db.prepare('select count(*) from asset_handover_requests').pluck().get(),1,'Two assets produce one grouped handover');
  assert.equal(db.prepare('select count(*) from asset_handover_items').pluck().get(),2);
- assert.deepEqual(db.prepare('select assigned_at,expected_return_at,condition_at_assignment,accessories_issued from asset_allocations').all(),Array.from({length:2},()=>({assigned_at:'2026-09-05',expected_return_at:'2026-10-05',condition_at_assignment:'New',accessories_issued:'Charger and cable'})));
+ assert.deepEqual(db.prepare('select assigned_at,expected_return_at,accessories_issued from asset_allocations').all(),Array.from({length:2},()=>({assigned_at:'2026-09-05',expected_return_at:'2026-10-05',accessories_issued:'Charger and cable'})));
+ assert.deepEqual(db.prepare('select l.asset_id as id,l.condition_at_assignment as condition from asset_allocations l order by l.asset_id').all(),[{id:assetId,condition:'Good'},{id:dockId,condition:'New'}].sort((a,b)=>a.id<b.id?-1:1),'Each device keeps its recorded condition');
  const companyId=db.prepare("select id from companies where slug='organisation'").pluck().get();
  const actorId=db.prepare("select id from users where email='m365@example.test'").pluck().get();
  let onboardings=await (await fetch(origin+'/api/onboarding',{headers:{cookie}})).json();

@@ -218,7 +218,7 @@ async function sendNotice(companyId: string, requestId: string, headline: string
 
 async function deliverNotice(companyId: string, requestId: string, headline: string, detail: string, includeEmployee: boolean, actorId: string | null, actorName: string) {
   const context = emailContext(companyId, requestId);
-  const recipients = [...new Set([includeEmployee ? context.employeeEmail : "", ...context.staff].filter(Boolean))];
+  const recipients = [...new Set([context.employeeEmail, ...context.staff].filter(email => email && (includeEmployee || email !== context.employeeEmail)))];
   if (!recipients.length) return logEvent(companyId, requestId, "notice_not_sent", `${headline}: no recipient email addresses are configured.`, actorId, actorName);
   const subject = `Equipment handover: ${context.employeeName} · ${headline}`;
   const intro = detail ? `${headline}.\n\n${detail}` : `${headline}.`;
@@ -240,7 +240,9 @@ async function deliverNotice(companyId: string, requestId: string, headline: str
 /** Issue emails for a newly created handover: link to the employee, details to IT support and the manager. */
 export async function notifyIssuedHandover(actor: SessionUser, requestId: string, token: string) {
   const companyId = company(actor);
-  const linkEmailed = await sendLink(companyId, requestId, token, actor.id, staffName(actor));
+  const enabled = getDb().prepare("select assignment_emails_enabled from companies where id=?").pluck().get(companyId);
+  const linkEmailed = enabled === 1 && await sendLink(companyId, requestId, token, actor.id, staffName(actor));
+  if (!enabled) logEvent(companyId, requestId, "link_not_sent", "Automatic asset assignment emails are paused for this organisation.", actor.id, staffName(actor));
   await sendNotice(companyId, requestId, "Devices issued", "", false, actor.id, staffName(actor));
   return linkEmailed;
 }

@@ -127,6 +127,9 @@
   gap: 10px;
 }
 .settings-form small { color: var(--muted); }
+.assignment-email-settings { display: grid; grid-column: 1 / -1; gap: 6px; min-width: 0; }
+.assignment-email-settings h2 { margin: 0 0 6px; font-size: 18px; }
+.assignment-email-settings select { max-width: 24rem; }
 .settings-check { align-items: center; background: var(--surface-soft); border: 1px solid var(--border); border-radius: var(--radius-sm); display: flex !important; padding: 12px; }
 .settings-check input { accent-color: var(--accent); height: 18px; width: 18px; }
 .organisation-settings .settings-form > label { min-width: 0; }

@@ -33,6 +33,7 @@ import { migrateScheduledInventoryReport } from "@/core/database/migrations/sche
 import { assetImportCatalog, validateAssetImportChoices } from "./asset-import-catalog";
 import { checkAssetImportAssignment, findAssetForImport, findEmployeeForAssetImport, isAssetImportInStock } from "./asset-import-assignment";
 import { planAssetImportUpdate } from "./asset-import-update";
+import { contractorManagerOptional } from "./contractor-manager";
 import { assetModelCategories, assetModelKey, inferAssetModelCategory, modelNameError } from "./asset-model-name";
 import { modelMatchesAssetType, modelOptionsForBrand, type AssetModelOption } from "./asset-model-name";
 import { assetModelIsReferenced, listAssetModelCatalogue, modelCategoryColumns, modelCategorySql } from "./asset-model-catalogue";
@@ -1725,6 +1726,9 @@ export function saveEmployee(
       throw new AssetManagementError("An employee cannot report to themselves.");
     if (managerReference && !manager)
       throw new AssetManagementError("Choose a reporting manager from this organisation.");
+    if (employmentType === "Contractor" && !reportingManagerId && !managerEmployeeId &&
+        (existing?.reporting_manager_id || existing?.manager_employee_id || !contractorManagerOptional()))
+      throw new AssetManagementError("Choose a reporting manager for this contractor.");
     const validVendorEmployee = vendorEmployee
       ? database
           .prepare(
@@ -2143,7 +2147,8 @@ export function bulkImport(input: Record<string, unknown>, actor: SessionUser) {
     const seen = new Map<string, number>();
     const assignmentKeys = new Set<string>();
     const importedAssetIds = new Map<string, number>();
-    const supervisors: Array<{ id: string; name: string; result: number; currentId: string; currentName: string }> = [];
+    const supervisors: Array<{ id: string; name: string; result: number; currentId: string; currentName: string; required: boolean }> = [];
+    const requireContractorManager = kind === "employees" && !contractorManagerOptional();
     const fileLocations = new Set<string>();
 
     rows.forEach((raw, index) => {
@@ -2223,6 +2228,9 @@ export function bulkImport(input: Record<string, unknown>, actor: SessionUser) {
             return;
           }
           // Offboarding and Inactive are only reached through the offboarding workflow, so devices are recovered first.
+          const needsManager = requireContractorManager && employmentType === "Contractor" && !existing?.managerName;
+          if (needsManager && !clean(row.supervisorName))
+            throw new AssetManagementError("Enter a Supervisor Name for this contractor.");
           const status = !existing ? hrStatus : existing.status === "Offboarding" || existing.status === "Inactive" || hrStatus === "Inactive" ? existing.status : hrStatus;
           const statusNote = existing && status !== hrStatus
             ? hrStatus === "Inactive" ? ` HR shows ${clean(row.employeeStatus)}: start offboarding from the employee page to recover devices.` : ` Status stays ${existing.status}.`
@@ -2256,7 +2264,7 @@ export function bulkImport(input: Record<string, unknown>, actor: SessionUser) {
           // Older records without an email cannot be matched; flag a likely duplicate by name.
           const sameName = !existing && database.prepare(`select 1 from asset_employees where company_id = ? and id != ? and lower(full_name) = lower(?)
             and coalesce(work_email,'') = ''`).get(companyId, id, fullName);
-          if (clean(row.supervisorName)) supervisors.push({ id, name: clean(row.supervisorName), result: results.length,
+          if (clean(row.supervisorName)) supervisors.push({ id, name: clean(row.supervisorName), result: results.length, required: needsManager,
             currentId: existing?.reportingManagerId || "", currentName: existing?.managerName || "" });
           seen.set(employeeEmail, rowNumber);
           results.push({
@@ -2392,6 +2400,11 @@ export function bulkImport(input: Record<string, unknown>, actor: SessionUser) {
         .all(companyId, supervisor.id, supervisor.name) as Array<{ fullName: string; email: string; department: string; location: string }>;
       const result = results[supervisor.result];
       if (candidates.length !== 1) {
+        if (supervisor.required) {
+          result.action = "Error";
+          result.message = "This contractor’s Supervisor Name must match one employee with a work email.";
+          continue;
+        }
         result.message += ` Supervisor "${supervisor.name}" ${candidates.length ? "matches several employees" : "was not found as an employee with an email"}; reporting manager unchanged.`;
         continue;
       }
@@ -3069,7 +3082,7 @@ export function saveReferenceItem(
   let parentName = type === "model"
     ? clean(input.brand)
     : type === "vendor_employee"
-      ? clean(input.location)
+      ? clean(input.country)
       : "";
   const category = type === "model"
     ? assetModelCategories.find(value => value === input.category)
@@ -3107,17 +3120,12 @@ export function saveReferenceItem(
     throw new AssetManagementError("Vendor contact number must be 50 characters or fewer.");
   if (type === "model" && !parentName)
     throw new AssetManagementError("Choose a brand for this model.");
-  if (type === "vendor_employee" && !parentName)
-    throw new AssetManagementError("Choose a location for this vendor employee.");
-  if (
-    type === "vendor_employee" &&
-    !database
-      .prepare(
-        "select 1 from company_reference_items where company_id = ? and type = 'location' and lower(name) = lower(?)",
-      )
-      .get(companyId, parentName)
-  ) {
-    throw new AssetManagementError("Choose a valid location.");
+  if (type === "vendor_employee") {
+    if (!parentName) throw new AssetManagementError("Choose a country for this vendor employee.");
+    const country = listTaxonomy(actor).locationHierarchy
+      .find((item) => item.country.toLowerCase() === parentName.toLowerCase())?.country;
+    if (!country) throw new AssetManagementError("Choose a country used by your saved locations.");
+    parentName = country;
   }
   if (
     type !== "model" && database

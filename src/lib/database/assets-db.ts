@@ -126,13 +126,22 @@ export function listTaxonomy(actor: SessionUser) {
     return all;
   }, Object.create(null));
 
-  return {
-    locationHierarchy: getDb().prepare(`select r.name as location, coalesce(h.region,'') as region, h.region is null as missingRegion,
+  const locationHierarchy = getDb().prepare(`select r.name as location, coalesce(h.region,'') as region, h.region is null as missingRegion,
       coalesce(h.country,'') as country, coalesce(h.area,'') as area
       from company_reference_items r left join company_location_hierarchy h
       on h.company_id=r.company_id and h.location=r.name collate nocase
       where r.company_id=? and r.type='location' order by lower(r.name)`)
-      .all(actor.companyId) as Array<{location:string;region:string;country:string;area:string}>,
+      .all(actor.companyId) as Array<{location:string;region:string;country:string;area:string}>;
+  // Older vendor employees were saved with a site name; show that site's country without rewriting the record.
+  const vendorEmployeeCountry = (saved: string) => {
+    const key = saved.toLowerCase();
+    return locationHierarchy.find((item) => item.country.toLowerCase() === key)?.country
+      || locationHierarchy.find((item) => item.location.toLowerCase() === key)?.country
+      || saved;
+  };
+
+  return {
+    locationHierarchy,
     assetOwners: rows.filter((item) => item.type === 'asset_owner').map((item) => item.name),
     departments: rows.filter((item) => item.type === 'department').map((item) => item.name),
     brands: rows.filter((item) => item.type === 'brand').map((item) => item.name),
@@ -149,7 +158,7 @@ export function listTaxonomy(actor: SessionUser) {
     })),
     vendorEmployees: rows.filter((item) => item.type === 'vendor_employee').map((item) => ({
       name: item.name,
-      location: item.parentName,
+      country: vendorEmployeeCountry(item.parentName),
     })),
   };
 }

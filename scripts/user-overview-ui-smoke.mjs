@@ -133,7 +133,7 @@ try {
   await table.locator('tbody tr').first().getByText('2 due', { exact: true }).waitFor();
   assert.equal(await table.getByRole('link', { name: /blocked/ }).count(), 0, 'No blocked links remain in the matrix');
   assert.equal(await page.locator('.eo-section').count(), 3);
-  assert.deepEqual(await page.getByRole('group', { name: 'Geographic filters' }).getByRole('combobox', { name: 'Region', exact: true }).locator('option').allTextContents(), ['All regions', 'APAC', 'EMEA', 'N-America', 'L-America']);
+  assert.deepEqual(await page.getByRole('group', { name: 'Geographic filters' }).getByRole('combobox', { name: 'Region', exact: true }).locator('option').allTextContents(), ['All regions', 'APAC', 'EMEA', 'N-America', 'L-America', 'Unclassified']);
   assert.ok((await page.getByRole('group', { name: 'Geographic filters' }).getByRole('combobox', { name: 'Country', exact: true }).locator('option').allTextContents()).includes('Australia'), 'Canonical region retains countries from case/space variants');
   const workforce = page.locator('.eo-workforce');
   await workforce.getByRole('heading',{name:'Users by country'}).waitFor();

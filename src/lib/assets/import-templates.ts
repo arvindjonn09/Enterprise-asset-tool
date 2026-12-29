@@ -16,7 +16,7 @@ export const employeeImportColumns: ImportColumn[] = [
   { header: "Employee Class", key: "employeeClass", allowed: "Choose the employment class. Blank defaults to Full-time.", example: "" },
   { header: "Job Title", key: "jobTitle", allowed: "Enter the job title from the HR record.", example: "" },
   { header: "Company Code", key: "companyCode", allowed: "Enter the company code from the HR record.", example: "" },
-  { header: "Supervisor Name", key: "supervisorName", allowed: "Enter the supervisor's full name. It links when exactly one employee with that name has an email.", example: "" },
+  { header: "Supervisor Name", key: "supervisorName", requiredNote: "Conditional", allowed: "From 11 January 2027 (Sydney time), contractors without a saved manager require a supervisor. Enter the full name of one matching employee with a work email.", example: "" },
   { header: "Work Location Code", key: "workLocationCode", allowed: "Enter the work location code from the HR record.", example: "" },
   { header: "Work Location", key: "workLocation", required: true, requiredNote: "Heading required", allowed: "Choose a registered location. A blank or unknown location produces a warning in the import preview.", example: "" },
   { header: "Corp State", key: "corpState", allowed: "Choose the state or province after selecting Corp Country. If no listed choice applies, use the value from the HR record.", example: "" },

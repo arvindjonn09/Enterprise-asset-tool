@@ -88,6 +88,7 @@ for (const [name, sql] of [
   ['daily_digest_time', "alter table companies add column daily_digest_time text not null default '09:00'"],
   ['reminder_cadence_days', "alter table companies add column reminder_cadence_days integer not null default 1"],
   ['email_alerts_enabled', "alter table companies add column email_alerts_enabled integer not null default 1"],
+  ['assignment_emails_enabled', "alter table companies add column assignment_emails_enabled integer not null default 1 check (assignment_emails_enabled in (0,1))"],
   ['in_app_alerts_enabled', "alter table companies add column in_app_alerts_enabled integer not null default 1"],
   ['microsoft_sync_enabled', "alter table companies add column microsoft_sync_enabled integer not null default 0"],
   ['intune_sync_enabled', "alter table companies add column intune_sync_enabled integer not null default 0"],
@@ -431,6 +432,7 @@ export function getOrganisationSettings(actor: NonNullable<ReturnType<typeof get
   return db.prepare(`select name, timezone, warranty_reminder_days as warrantyReminderDays,
     daily_digest_time as dailyDigestTime, reminder_cadence_days as reminderCadenceDays,
     email_alerts_enabled as emailAlertsEnabled, in_app_alerts_enabled as inAppAlertsEnabled,
+    assignment_emails_enabled as assignmentEmailsEnabled,
     microsoft_sync_enabled as microsoftSyncEnabled,intune_sync_enabled as intuneSyncEnabled,
     teams_alerts_enabled as teamsAlertsEnabled,intune_stale_days as intuneStaleDays,
     last_microsoft_sync_at as lastMicrosoftSyncAt,last_intune_sync_at as lastIntuneSyncAt,
@@ -439,7 +441,7 @@ export function getOrganisationSettings(actor: NonNullable<ReturnType<typeof get
     (select length(content) from company_welcome_videos where company_id = companies.id) as welcomeVideoSize
     from companies where id = ?`).get(actor.companyId) as {
       name: string; timezone: string; warrantyReminderDays: string; dailyDigestTime: string;
-      reminderCadenceDays: number; emailAlertsEnabled: number; inAppAlertsEnabled: number;
+      reminderCadenceDays: number; emailAlertsEnabled: number; inAppAlertsEnabled: number; assignmentEmailsEnabled: number;
       microsoftSyncEnabled: number; intuneSyncEnabled: number; teamsAlertsEnabled: number; intuneStaleDays: number;
       lastMicrosoftSyncAt: string | null; lastIntuneSyncAt: string | null; itSupportEmail: string; version: number;
       welcomeVideoUpdatedAt: string | null; welcomeVideoSize: number | null;
@@ -490,6 +492,10 @@ export function updateOrganisationSettings(
 ) {
   if (actor.role !== 'company_admin' || !actor.companyId) throw new AuthError('Administrator access required.');
   const current = getOrganisationSettings(actor);
+  // GET returns the stored 0 or 1, so accept those as well as true and false.
+  if (![undefined, true, false, 0, 1].includes(input.assignmentEmailsEnabled as boolean | number | undefined))
+    throw new AuthError('Choose On or Paused for asset assignment emails.');
+  const assignmentEmailsEnabled = Boolean(input.assignmentEmailsEnabled ?? current.assignmentEmailsEnabled);
   const name = String(input.name ?? current.name).trim();
   if (!name || name.length > 150) throw new AuthError('Organisation name must be between 1 and 150 characters.');
   const timezone = String(input.timezone || '').trim();
@@ -517,11 +523,11 @@ export function updateOrganisationSettings(
   const intuneSyncEnabled = input.intuneSyncEnabled === undefined ? Boolean(current.intuneSyncEnabled) : Boolean(input.intuneSyncEnabled);
   const teamsAlertsEnabled = input.teamsAlertsEnabled === undefined ? Boolean(current.teamsAlertsEnabled) : Boolean(input.teamsAlertsEnabled);
   const updated = db.prepare(`update companies set name=?,timezone=?,warranty_reminder_days=?,daily_digest_time=?,
-    reminder_cadence_days=?,email_alerts_enabled=?,in_app_alerts_enabled=?,microsoft_sync_enabled=?,
+    reminder_cadence_days=?,email_alerts_enabled=?,in_app_alerts_enabled=?,assignment_emails_enabled=?,microsoft_sync_enabled=?,
     intune_sync_enabled=?,teams_alerts_enabled=?,intune_stale_days=?,it_support_email=?,version=version+1,updated_at=?
     where id=? and version=?`).run(
       name, timezone, uniqueDays.join(','), dailyDigestTime, reminderCadenceDays,
-      input.emailAlertsEnabled ? 1 : 0, input.inAppAlertsEnabled ? 1 : 0,
+      input.emailAlertsEnabled ? 1 : 0, input.inAppAlertsEnabled ? 1 : 0, Number(assignmentEmailsEnabled),
       microsoftSyncEnabled ? 1 : 0, intuneSyncEnabled ? 1 : 0, teamsAlertsEnabled ? 1 : 0,
       intuneStaleDays, itSupportEmail, nowIso(), actor.companyId, expectedVersion,
     );
@@ -529,7 +535,7 @@ export function updateOrganisationSettings(
   audit('organisation_settings_changed', { id: actor.id, company_id: actor.companyId }, request, {
     type: 'company', id: actor.companyId,
     metadata: { name, timezone, warrantyReminderDays: uniqueDays, dailyDigestTime, reminderCadenceDays,
-      microsoftSyncEnabled, intuneSyncEnabled, teamsAlertsEnabled, intuneStaleDays, itSupportEmail },
+      microsoftSyncEnabled, intuneSyncEnabled, teamsAlertsEnabled, intuneStaleDays, itSupportEmail, assignmentEmailsEnabled },
   });
   return getOrganisationSettings(actor);
 }

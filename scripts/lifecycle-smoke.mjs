@@ -5,6 +5,10 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import Database from 'better-sqlite3';
 import { chromium } from 'playwright';
+import { contractorManagerOptional } from '../src/lib/assets/contractor-manager.ts';
+
+assert.equal(contractorManagerOptional(new Date('2027-01-10T12:59:59.999Z')), true);
+assert.equal(contractorManagerOptional(new Date('2027-01-10T13:00:00Z')), false);
 
 const work = await mkdtemp(path.join(tmpdir(), 'assets-lifecycle-'));
 const databasePath = path.join(work, 'assets.sqlite');
@@ -51,9 +55,9 @@ try {
     headers: { 'content-type': 'application/json', origin, cookie },
     body: JSON.stringify(body),
   });
-  assert.equal((await action({ action: 'saveReference', type: 'location', name: 'Canberra', address: '1 Test Street, Canberra', link: 'https://example.test/canberra' })).status, 201);
-  assert.equal((await action({ action: 'saveReference', type: 'vendor_employee', name: 'Taylor Vendor', location: 'Missing' })).status, 400);
-  assert.equal((await action({ action: 'saveReference', type: 'vendor_employee', name: 'Taylor Vendor', location: 'Canberra' })).status, 201);
+  assert.equal((await action({ action: 'saveReference', type: 'location', name: 'Canberra', region: 'APAC', country: 'Australia', address: '1 Test Street, Canberra', link: 'https://example.test/canberra' })).status, 201);
+  assert.equal((await action({ action: 'saveReference', type: 'vendor_employee', name: 'Taylor Vendor', country: 'Missing' })).status, 400);
+  assert.equal((await action({ action: 'saveReference', type: 'vendor_employee', name: 'Taylor Vendor', country: 'australia' })).status, 201);
   assert.equal((await action({ action: 'saveReference', type: 'vendor', name: 'Alex Vendor', company: 'Example Supplies Pty Ltd', gstDetails: 'GST registered · ABN 12 345 678 901', contactNumber: '+61 2 5550 0100' })).status, 400);
   assert.equal((await action({ action: 'saveReference', type: 'vendor', name: 'Alex Vendor', company: 'Example Supplies Pty Ltd', gstDetails: 'GST registered · ABN 12 345 678 901', location: 'Canberra', contactNumber: '+61 2 5550 0100' })).status, 201);
   const vendorData = await (await fetch(`${origin}/api/assets`, { headers: { cookie } })).json();
@@ -64,7 +68,13 @@ try {
     location: 'Canberra',
     contactNumber: '+61 2 5550 0100',
   }]);
-  assert.deepEqual(vendorData.referenceData.vendorEmployees, [{ name: 'Taylor Vendor', location: 'Canberra' }]);
+  assert.deepEqual(vendorData.referenceData.vendorEmployees, [{ name: 'Taylor Vendor', country: 'Australia' }]);
+  // Records saved with a site name before the country change show that site's country and stay unchanged.
+  database = new Database(databasePath);
+  database.prepare("update company_reference_items set parent_name='Canberra' where type='vendor_employee' and name='Taylor Vendor'").run();
+  assert.deepEqual((await (await fetch(`${origin}/api/assets`, { headers: { cookie } })).json()).referenceData.vendorEmployees, [{ name: 'Taylor Vendor', country: 'Australia' }]);
+  assert.equal(database.prepare("select parent_name from company_reference_items where type='vendor_employee'").pluck().get(), 'Canberra');
+  database.close();
 
   // Employee bulk import: HR export columns; Email identifies people, Work Location must be an Administration location.
   const hrRow = (name, email, extra = {}) => ({ employeeName: name, email, employeeStatus: 'Active', employeeClass: 'Regular Full Time', jobTitle: 'Analyst',
@@ -83,6 +93,11 @@ try {
     hrRow('Bad Status', 'bad.status@example.test', { employeeStatus: 'Mystery' }),
   ];
   const importEmployees = async (rows, extra = {}) => (await action({ action: 'bulkImport', kind: 'employees', rows, ...extra })).json();
+  for (const supervisorName of ['', 'Nobody Known']) {
+    const contractorRow = hrRow('Import Person', 'import.person@example.test', { employeeClass: 'Contractor', supervisorName });
+    const preview = (await importEmployees([contractorRow], { dryRun: true })).result;
+    assert.equal(preview.errors, contractorManagerOptional() ? 0 : 1);
+  }
   const importPreview = (await importEmployees(importRows)).result;
   assert.deepEqual(importPreview.results.map((row) => row.action), ['Create', 'Create', 'Skipped', 'Create', 'Skipped', 'Skipped', 'Skipped', 'Create', 'Create', 'Create', 'Error']);
   assert.equal(importPreview.results[5].message, 'Missing information: Email does not exist in row 7.');
@@ -160,6 +175,12 @@ try {
     .run(companyId, userId, now, now);
   assert.equal((await action({ action: 'saveEmployee', ticketNumber: 'CON-1', employmentType: 'Contractor', jobTitle: 'Consultant', firstName: 'Casey', lastName: 'Contractor', department: 'IT', location: 'Canberra', reportingManagerId: 'manager_test', status: 'Active' })).status, 400);
   assert.equal((await action({ action: 'saveEmployee', ticketNumber: 'CON-1', employmentType: 'Contractor', vendorEmployee: 'Taylor Vendor', jobTitle: 'Consultant', firstName: 'Casey', lastName: 'Contractor', department: 'IT', location: 'Canberra', reportingManagerId: 'manager_test', status: 'Active' })).status, 201);
+  const contractor = { action: 'saveEmployee', ticketNumber: 'CON-2', employmentType: 'Contractor', vendorEmployee: 'Taylor Vendor',
+    jobTitle: 'Consultant', firstName: 'Casey', lastName: 'Contractor', department: 'IT', location: 'Canberra', status: 'Active' };
+  assert.equal((await action({ ...contractor, reportingManagerId: 'unknown' })).status, 400);
+  const withoutManager = await action(contractor);
+  assert.equal(withoutManager.status, contractorManagerOptional() ? 201 : 400);
+  if (!contractorManagerOptional()) assert.match((await withoutManager.json()).error, /reporting manager/);
   assert.equal(database.prepare("select vendor_employee from asset_employees where employee_id = 'CON-1'").pluck().get(), 'Taylor Vendor');
   database.prepare(`insert into asset_employees
     (id,company_id,employee_id,employment_type,full_name,department,location,reporting_manager_id,start_date,status,created_by,updated_by,created_at,updated_at)
@@ -274,6 +295,12 @@ try {
       await page.goto(origin + '/overview');
       await page.getByRole('button', { name: 'Add employee', exact: true }).click();
       const dialog = page.getByRole('dialog');
+      const employmentType = dialog.locator('[name=employmentType]');
+      const manager = dialog.getByLabel('Reporting manager', { exact: true });
+      await employmentType.selectOption('Contractor');
+      assert.equal(await manager.evaluate(input => input.required), !contractorManagerOptional());
+      await employmentType.selectOption('Full-time');
+      assert.equal(await manager.evaluate(input => input.required), true);
       await dialog.getByRole('button', { name: 'Add new reporting manager' }).click();
       await dialog.getByRole('textbox', { name: 'New reporting manager name' }).fill('Preview Manager');
       await dialog.getByRole('textbox', { name: 'New reporting manager email' }).fill('preview@example.test');

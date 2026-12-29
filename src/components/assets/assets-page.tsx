@@ -6,7 +6,7 @@ import type { WorkflowEmailDraft } from "@/lib/email/mailer";
 import { AssetFiltersBar, filterAssetRows, type AssetFilters } from "./asset-filters";
 import { assetImportColumns, employeeImportColumns, employeeImportLimit, importAssetTypes, type ImportAssetType } from "@/lib/assets/import-templates";
 import { Reports } from "@/components/reporting/reports-centre";
-import { ReportingManagerPicker } from "./reporting-manager-picker";
+import { contractorManagerIsOptional, ReportingManagerPicker } from "./reporting-manager-picker";
 import { BulkAllocationDialog } from "./bulk-allocation-dialog";
 import { AccessibleDialog } from "../shared/accessible-dialog";
 import { AssetAge, AssetStatusField, AssetWarnings, DiskEditor } from "./asset-register-fields";
@@ -224,7 +224,7 @@ export type Data = {
     locations: string[];
     locationHierarchy?: Array<{location:string;region:string;country:string;area:string}>;
     vendors: string[];
-    vendorEmployees: Array<{ name: string; location: string }>;
+    vendorEmployees: Array<{ name: string; country: string }>;
   };
   permissions: {
     canManageRecords: boolean;
@@ -1367,7 +1367,7 @@ function Dialog({
   );
   const matchingVendorEmployees = data.referenceData.vendorEmployees.filter(
     (item) =>
-      `${item.name} ${item.location}`
+      `${item.name} ${item.country}`
         .toLowerCase()
         .includes(vendorEmployeeQuery.trim().toLowerCase()),
   );
@@ -1804,7 +1804,7 @@ function Dialog({
                   type="search"
                   value={vendorEmployeeQuery}
                   onChange={(event) => setVendorEmployeeQuery(event.target.value)}
-                  placeholder="Search by vendor employee or location"
+                  placeholder="Search by vendor employee or country"
                   aria-label="Search vendor employees"
                 />
                 <select
@@ -1819,14 +1819,14 @@ function Dialog({
                   </option>
                   {matchingVendorEmployees.map((item) => (
                     <option value={item.name} key={item.name}>
-                      {item.name} · {item.location}
+                      {item.name} · {item.country}
                     </option>
                   ))}
                 </select>
               </div>
             </Field>
-            <Field label="Reporting manager" required>
-              <ReportingManagerPicker managers={data.reportingManagers} people={data.employees} selfId={editEmployee?.id} initialId={editEmployee?.reportingManagerId} canAdd={data.permissions.canAllocate} />
+            <Field label="Reporting manager" required={!contractorManagerIsOptional(selectedEmploymentType, editEmployee?.reportingManagerId || editEmployee?.managerEmployeeId)}>
+              <ReportingManagerPicker managers={data.reportingManagers} people={data.employees} selfId={editEmployee?.id} initialId={editEmployee?.reportingManagerId || (editEmployee?.managerEmployeeId ? `employee:${editEmployee.managerEmployeeId}` : "")} canAdd={data.permissions.canAllocate} employmentType={selectedEmploymentType} />
             </Field>
             <Field label="Work email">
               <input

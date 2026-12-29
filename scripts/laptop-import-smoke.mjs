@@ -44,7 +44,7 @@ try {
   const post=async body=>{const r=await fetch(origin+'/api/assets',{method:'POST',headers:{origin,cookie,'content-type':'application/json'},body:JSON.stringify(body)});return {status:r.status,body:await r.json()};};
   const initial=await fetch(origin+'/api/assets',{headers:{cookie}});assert.equal(initial.status,200);await initial.json();
   database=new Database(dbPath);
-  for(const input of [{type:'asset_owner',name:'Test owner'},{type:'brand',name:'HP'},{type:'model',name:'EliteBook',brand:'HP'},{type:'location',name:'Chennai',isDraft:true}]) {
+  for(const input of [{type:'asset_owner',name:'Test owner'},{type:'brand',name:'HP'},{type:'model',name:'EliteBook',brand:'HP'},{type:'model',name:'EliteDesk',brand:'HP'},{type:'location',name:'Chennai',isDraft:true}]) {
     const ref=await post({action:'saveReference',...input});assert.equal(ref.status,201,JSON.stringify(ref.body));
   }
   const retired=context.mapLaptopRegister([headers,fixture('RETIRED')])[0].asset;
@@ -62,7 +62,8 @@ try {
   const financialDenied=await run([pending]);assert.equal(financialDenied.body.result.errors,1);assert.match(financialDenied.body.result.results[0].message,/Financial permissions/);
   database.prepare('update users set role=? where id=?').run(admin.role,admin.id);
   const wrongType=await run([{...retired,assetType:'Desktop'}]);assert.equal(wrongType.body.result.errors,1);
-  const desktopHistorical=await run([{...retired,assetType:'Desktop',condition:'Good',place:'Office'}],true,'Desktop');assert.equal(desktopHistorical.body.result.errors,0,JSON.stringify(desktopHistorical.body));
+  const laptopModelAsDesktop=await run([{...retired,assetType:'Desktop',condition:'Good',place:'Office'}],true,'Desktop');assert.equal(laptopModelAsDesktop.body.result.errors,1);assert.match(laptopModelAsDesktop.body.result.results[0].message,/Asset Type/);
+  const desktopHistorical=await run([{...retired,assetType:'Desktop',model:'EliteDesk',condition:'Good',place:'Office'}],true,'Desktop');assert.equal(desktopHistorical.body.result.errors,0,JSON.stringify(desktopHistorical.body));
   const manualOnly=await run([{...retired,status:'Decommissioned'}]);
   assert.match(manualOnly.body.result.results[0].message,/Use the Decommission action/);
   const saved=await run([retired,pending],false);assert.equal(saved.body.result.imported,2,JSON.stringify(saved.body));

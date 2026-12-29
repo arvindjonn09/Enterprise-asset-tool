@@ -66,6 +66,15 @@
 .onboarding-detail .workflow-actions fieldset p { flex-basis: 100%; margin: 0; }
 .onboarding-detail .confirmations { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
 .onboarding-detail .confirmations :is(.full, h3) { grid-column: 1 / -1; }
+.onboarding-detail details .confirmations > button {
+  align-self: end;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--surface);
+}
+.onboarding-detail details .confirmations > button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 80%, var(--text));
+}
 .onboarding-detail .transfer-panel { margin-top: 20px; padding: 18px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-soft); }
 .onboarding-detail .transfer-panel h3 { margin: 0 0 6px; font-size: 15px; }
 .onboarding-detail .transfer-panel > p { margin: 0 0 14px; }

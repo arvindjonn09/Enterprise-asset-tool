@@ -8,7 +8,7 @@ import { ArrowLeft, Settings } from "lucide-react";
 import { ScheduledInventoryReport } from "@/components/reporting/scheduled-inventory-report";
 import { useAdminConfirmation } from "./use-admin-confirmation";
 
-type SettingsData = { name: string; timezone: string; warrantyReminderDays: string; dailyDigestTime: string; reminderCadenceDays: number; emailAlertsEnabled: number; inAppAlertsEnabled: number; itSupportEmail: string; version: number; welcomeVideoUpdatedAt: string | null; welcomeVideoSize: number | null };
+type SettingsData = { name: string; timezone: string; warrantyReminderDays: string; dailyDigestTime: string; reminderCadenceDays: number; emailAlertsEnabled: number; assignmentEmailsEnabled: number; inAppAlertsEnabled: number; itSupportEmail: string; version: number; welcomeVideoUpdatedAt: string | null; welcomeVideoSize: number | null };
 
 export function OrganisationSettingsPage({ organisationName }: { organisationName: string }) {
   const { confirmAction, confirmation } = useAdminConfirmation();
@@ -35,6 +35,7 @@ export function OrganisationSettingsPage({ organisationName }: { organisationNam
     const response = await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
       ...values, expectedVersion: settings.version, emailAlertsEnabled: values.emailAlertsEnabled === "on",
       inAppAlertsEnabled: values.inAppAlertsEnabled === "on",
+      assignmentEmailsEnabled: values.assignmentEmailsEnabled === "on",
     }) });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) { setStatus(result.error || "Unable to save settings."); if (response.status === 409) await load(); return; }
@@ -128,7 +129,7 @@ export function OrganisationSettingsPage({ organisationName }: { organisationNam
     {confirmation}
     <header><div><small>{settings?.name || organisationName}</small><h1><Settings size={28} />Organisation Settings</h1><p>Edit organisation details, scheduling and operational alert delivery.</p></div><div className="admin-actions"><Link href="/admin"><ArrowLeft size={16} />Administration</Link></div></header>
     {status && <p className="admin-notice" role="status">{status}</p>}
-    {settings && <form className="admin-form settings-form" onSubmit={save}>
+    {settings && <form key={settings.version} className="admin-form settings-form" onSubmit={save}>
       <label>Organisation name<input name="name" required maxLength={150} defaultValue={settings.name} /></label>
       <label>Organisation timezone<input name="timezone" required defaultValue={settings.timezone} placeholder="Australia/Canberra" /></label>
       <label>Daily digest time<input name="dailyDigestTime" type="time" required defaultValue={settings.dailyDigestTime} /></label>
@@ -137,6 +138,15 @@ export function OrganisationSettingsPage({ organisationName }: { organisationNam
       <label>IT support email<input name="itSupportEmail" type="email" maxLength={254} defaultValue={settings.itSupportEmail} /><small>Receives a copy of every equipment handover and handover update.</small></label>
       <label className="settings-check"><input name="inAppAlertsEnabled" type="checkbox" defaultChecked={Boolean(settings.inAppAlertsEnabled)} />In-app operational alerts</label>
       <label className="settings-check"><input name="emailAlertsEnabled" type="checkbox" defaultChecked={Boolean(settings.emailAlertsEnabled)} />Email operational alerts</label>
+      <div className="assignment-email-settings">
+        <h2>Email notifications</h2>
+        <label htmlFor="assignment-emails">Asset assignment emails to employees</label>
+        <select id="assignment-emails" name="assignmentEmailsEnabled" aria-describedby="assignment-email-help" defaultValue={settings.assignmentEmailsEnabled ? "on" : "paused"}>
+          <option value="on">On</option>
+          <option value="paused">Paused</option>
+        </select>
+        <small id="assignment-email-help">Pausing skips automatic confirmation emails for new assignments. Staff copies continue. You can send a link manually from Handovers. Turning emails back on applies to future assignments only.</small>
+      </div>
       <button className="primary">Save settings</button>
     </form>}
     <ScheduledInventoryReport view="delivery" />

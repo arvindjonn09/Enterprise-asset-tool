@@ -75,8 +75,11 @@ export function updateOnboarding(input: Record<string, unknown>, actor: SessionU
         if (database.prepare("select 1 from asset_employees where company_id=? and employee_id=? collate nocase").get(companyId,ticketNumber))
           throw new AssetManagementError("This ticket number is already used by a People record. Review it before transfer.");
         const manager = row.manager_email ? database.prepare("select id from asset_employees where company_id=? and lower(work_email)=lower(?) and status!='Inactive'").get(companyId,row.manager_email) as {id:string}|undefined : undefined;
+        const reportingManagerId = employmentType === "Contractor" && !manager && clean(row.manager_email)
+          ? database.prepare("select id from asset_reporting_managers where company_id=? and email=? collate nocase").pluck().get(companyId, clean(row.manager_email))
+          : undefined;
         employeeId = saveEmployee({ticketNumber,fullName:employeeName,firstName:clean(input.firstName),lastName:clean(input.lastName),workEmail:employeeEmail,
-          jobTitle,employmentType,vendorEmployee:clean(input.vendorEmployee),location:clean(row.location),startDate:clean(row.joining_date),managerEmployeeId:manager?.id||""},actor).id;
+          jobTitle,employmentType,vendorEmployee:clean(input.vendorEmployee),location:clean(row.location),startDate:clean(row.joining_date),reportingManagerId,managerEmployeeId:manager?.id||""},actor).id;
       } else {
         database.prepare("update asset_employees set work_email=coalesce(nullif(work_email,''),?),onboarding_pending=0,start_date=coalesce(nullif(start_date,''),nullif(?,'')),updated_by=?,updated_at=?,version=version+1 where id=? and company_id=?")
           .run(employeeEmail,clean(row.joining_date),actor.id,now,employeeId,companyId);

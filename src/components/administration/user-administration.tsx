@@ -59,7 +59,7 @@ type ReferenceData = {
     location: string;
     contactNumber: string;
   }>;
-  vendorEmployees: Array<{ name: string; location: string }>;
+  vendorEmployees: Array<{ name: string; country: string }>;
 };
 type ReportingManager = {
   id: string;
@@ -269,6 +269,8 @@ function AdminContent({
     if (!response.ok)
       throw new Error(result.error || "Unable to add reference item.");
   }
+
+  const vendorCountries = [...new Set((referenceData.locationHierarchy || []).map((item) => item.country).filter(Boolean))].sort((a, b) => a.localeCompare(b, "en"));
 
   async function createReference(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -794,12 +796,12 @@ function AdminContent({
             <input name="name" required maxLength={100} />
           </label>
           <label>
-            Location
-            <select name="location" required defaultValue="">
+            Country
+            <select name="country" required defaultValue="">
               <option value="" disabled>
-                Select location
+                {vendorCountries.length ? "Select country" : "Add a country in Locations first"}
               </option>
-              {referenceData.locations.map((value) => (
+              {vendorCountries.map((value) => (
                 <option key={value}>{value}</option>
               ))}
             </select>
@@ -822,7 +824,7 @@ function AdminContent({
                 </div>
                 <span>
                   <MapPin size={14} />
-                  {employee.location}
+                  {employee.country}
                 </span>
                 <button
                   aria-label={`Remove ${employee.name}`}

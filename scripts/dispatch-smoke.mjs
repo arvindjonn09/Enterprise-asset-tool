@@ -112,7 +112,7 @@ try {
   const insertAsset = database.prepare(`insert into assets
     (id,company_id,name,type,status,location,health,brand,model,processor,ram,ssd,serial_number,barcode,notes,created_by,updated_by,created_at,updated_at)
     values (?, ?, ?, 'Laptop','Available','Canberra','Good','Dell','Latitude','Intel i7','16 GB','512 GB',?,?,?, ?,?,?,?)`);
-  for (const number of [1, 2, 3, 4, 5, 6, 7]) {
+  for (const number of [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
     insertAsset.run(`asset_dispatch_${number}`, companyId, `LAP-D${number}`, `SECRET-SERIAL-${number}`, `SECRET-BARCODE-${number}`, `SECRET-NOTES-${number}`, userId, userId, now, now);
   }
   database.prepare(`insert into asset_allocations
@@ -528,6 +528,39 @@ try {
     assert.deepEqual(check.prepare(`select request_id from asset_handover_items h join asset_dispatch_items d
       on h.allocation_id=d.allocation_id where d.dispatch_id=?`).pluck().all(coveredDispatch.id), [manualHandover.id]);
     assert.match(check.prepare("select notes from asset_handover_events where request_id=? and action='link_sent'").pluck().get(manualHandover.id), /Confirmation link emailed to employee@example\.test/);
+    await page.goto(`${origin}/admin/settings`);
+    const emailMode = page.getByLabel("Asset assignment emails to employees");
+    assert.equal(await emailMode.inputValue(), "on");
+    for (const [mode, assetId] of [["paused", "asset_dispatch_8"], ["on", "asset_dispatch_9"]]) {
+      const previousDeliveries = messages.length;
+      await emailMode.selectOption(mode);
+      const saved = page.waitForResponse(response => response.url() === origin + "/api/settings" && response.request().method() === "PUT");
+      await page.getByRole("button", { name: "Save settings", exact: true }).click();
+      assert.equal((await saved).status(), 200);
+      await page.reload();
+      assert.equal(await emailMode.inputValue(), mode);
+      assert.equal(messages.length, previousDeliveries, "Changing the setting must not send a backlog");
+      if (mode === "paused") {
+        for (const [width, height] of [[375,812], [768,1024], [1440,900]]) {
+          await page.setViewportSize({ width, height });
+          await page.locator(".assignment-email-settings").screenshot({ path: `${evidence}/assignment-emails-${width}.png` });
+        }
+      }
+      const before = messages.length;
+      const assignment = await post(cookie, { action: "assign", employeeId: "employee_dispatch", assetId });
+      assert.ok(assignment.ok, await assignment.clone().text());
+      const { result } = await assignment.json();
+      assert.equal(result.handoverEmailSent, mode === "on");
+      const issued = messages.slice(before);
+      assert.equal(issued.filter(message => /^To: employee@example\.test\n/.test(message)).length, mode === "on" ? 1 : 0);
+      assert.equal(issued.filter(message => message.includes("Devices issued")).length, 1);
+      if (mode === "paused") {
+        assert.match(check.prepare("select notes from asset_handover_events where request_id=? and action='link_not_sent'").pluck().get(result.handoverId), /paused/);
+        const manual = await operation({ action: "resendHandoverLink", id: result.handoverId, expectedVersion: 1 });
+        assert.equal((await manual.json()).result.linkEmailed, true);
+        assert.match(messages.at(-1), /^To: employee@example\.test\n/);
+      }
+    }
     check.prepare("update asset_mailbox_settings set send_enabled=0 where company_id=?").run(companyId);
     const failed = await operation({ ...reissuedDraft.directSend, expectedRecipient: reissuedDraft.to });
     assert.equal(failed.status, 200);
